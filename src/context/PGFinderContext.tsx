@@ -398,7 +398,7 @@ interface PGFinderContextValue {
   ) => void;
   createNotice: (notice: Omit<NoticeItem, 'id' | 'publishedAt' | 'readByTenantIds'> & {
     category?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   markNoticeRead: (noticeId: string, tenantId: string) => void;
   addParcel: (parcel: Omit<ParcelItem, 'id' | 'receivedAt'>) => void;
   updateParcelStatus: (parcelId: string, status: ParcelItem['status']) => void;
@@ -2690,8 +2690,9 @@ export const PGFinderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const createNotice = async (notice: Omit<NoticeItem, 'id' | 'publishedAt' | 'readByTenantIds'> & {
     category?: string;
   }) => {
+    let pushDeliveryStarted = true;
     if (authUser) {
-      const { error } = await supabase.rpc('owner_notice_publish_v1', {
+      const { data, error } = await supabase.rpc('owner_notice_publish_v1', {
         p_property_id: notice.propertyId,
         p_title: notice.title,
         p_description: notice.message,
@@ -2700,7 +2701,17 @@ export const PGFinderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         p_idempotency_key: crypto.randomUUID(),
       });
       if (error) throw new Error(error.message);
+      const noticeId = data && typeof data === 'object' && 'id' in data
+        && typeof data.id === 'string' ? data.id : null;
+      if (!noticeId) throw new Error('Notice was saved, but its delivery ID could not be confirmed.');
       refreshNotifications();
+      const { error: triggerError } = await supabase.functions.invoke('notification-push-trigger', {
+        body: { noticeId },
+      });
+      if (triggerError) {
+        console.warn('Notice was published, but prompt push delivery could not be started.');
+        pushDeliveryStarted = false;
+      }
     }
     setNotices((prev) => [
       {
@@ -2711,7 +2722,8 @@ export const PGFinderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       },
       ...prev,
     ]);
-    pushNotification('TENANT', 'New PG notice', notice.title, '/tenant/my-pg');
+    if (!authUser) pushNotification('TENANT', 'New PG notice', notice.title, '/tenant/my-pg');
+    return pushDeliveryStarted;
   };
 
   const markNoticeRead = (noticeId: string, tenantId: string) => {

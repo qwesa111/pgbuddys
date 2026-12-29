@@ -4,6 +4,7 @@ import { KeyRound, Lock, LogOut, Pencil, ShieldCheck, UserCheck } from 'lucide-r
 import { usePGFinder } from '../../context/PGFinderContext';
 import { KpiCard, ModalSheet, StatusText, ThemeSwitch } from '../../components/ui/Primitives';
 import { UserAccount } from '../../types/pgfinder';
+import { NotificationPermissionSettings } from '../../features/notifications/NotificationPermissionSettings';
 
 const LANGUAGES: NonNullable<UserAccount['languagePreference']>[] = [
   'English',
@@ -172,6 +173,7 @@ export const AdminProfilePage: React.FC = () => {
           </div>
 
           <div className="space-y-3">
+            <NotificationPermissionSettings />
             <div className="flex items-center justify-between">
               <span className="font-medium">Theme Appearance</span>
               <ThemeSwitch />

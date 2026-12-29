@@ -153,6 +153,23 @@ function getFcmTtlSeconds(expiresAt: string | null): number {
   return Math.min(MAX_FCM_TTL_SECONDS, Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000)));
 }
 
+function getNotificationLink(notificationId: string): string | undefined {
+  const configuredBaseUrl = Deno.env.get('APP_BASE_URL');
+  if (!configuredBaseUrl) return undefined;
+  try {
+    const baseUrl = new URL(configuredBaseUrl);
+    if (baseUrl.protocol !== 'https:' && baseUrl.hostname !== 'localhost'
+        && baseUrl.hostname !== '127.0.0.1') {
+      throw new Error('Production application origin must use HTTPS.');
+    }
+    const target = new URL('/', baseUrl.origin);
+    target.searchParams.set('notificationId', notificationId);
+    return target.href;
+  } catch {
+    throw new SystemicFailure('APP_BASE_URL_CONFIGURATION');
+  }
+}
+
 async function classifyFcmResponse(response: Response): Promise<FcmResult> {
   let payload: Record<string, unknown> | null = null;
   try {
@@ -307,13 +324,26 @@ async function sendFcm(
         priority: row.priority === 'URGENT' || row.priority === 'HIGH' ? 'high' : 'normal',
         notification: {
           channel_id: row.channel_id,
-          sound: 'default',
+          sound: row.channel_id === 'pgbuddy_notices_v1' ? 'pgbuddy_notice' : 'default',
           tag: row.logical_notification_id,
         },
+      },
+      webpush: {
+        headers: { TTL: `${ttlSeconds}` },
+        notification: {
+          title: template.title,
+          body: template.body,
+          icon: '/favicon.ico',
+          tag: row.logical_notification_id,
+          renotify: false,
+        },
+        fcm_options: { link: getNotificationLink(row.app_notification_id) },
       },
       data: {
         appNotificationId: row.app_notification_id,
         category: row.category || 'GENERAL',
+        eventType: row.event_type || '',
+        channelId: row.channel_id,
         referenceKey: row.route_authorization_key || 'GENERAL:',
       },
     },

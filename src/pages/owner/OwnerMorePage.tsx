@@ -7,8 +7,11 @@ import { formatINR } from '../../utils/formatters';
 import { ComplaintItem, StaffMember } from '../../types/pgfinder';
 import { supabase } from '../../lib/supabase';
 import { OwnerFoodMenuPage } from '../../features/properties/OwnerFoodMenuPage';
+import { listOwnerPropertySummaries } from '../../features/properties/propertyApi';
 
 type Section = 'complaints' | 'food' | 'notices' | 'parcels' | 'staff' | 'subscription' | 'profile';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type NoticePropertyOption = { id: string; name: string };
 
 export const OwnerMorePage: React.FC = () => {
   const {
@@ -62,23 +65,70 @@ export const OwnerMorePage: React.FC = () => {
 
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
-  const [noticePropId, setNoticePropId] = useState(ownerProps[0]?.id || 'prop-1');
+  const [noticePropId, setNoticePropId] = useState('');
+  const [noticeProperties, setNoticeProperties] = useState<NoticePropertyOption[]>([]);
+  const [noticePropertiesLoading, setNoticePropertiesLoading] = useState(false);
+  const [noticePropertiesError, setNoticePropertiesError] = useState('');
   const [noticeStatus, setNoticeStatus] = useState('');
   const [noticeRecipientCount, setNoticeRecipientCount] = useState<number | null>(null);
   const [noticeCategory, setNoticeCategory] = useState('General Notice');
   const [noticePriority, setNoticePriority] = useState<'Normal' | 'Important'>('Important');
+  const scopedNoticePropIds = useMemo(
+    () => ownerSelectedPropertyId === 'ALL'
+      ? noticeProperties.map((property) => property.id)
+      : noticeProperties.some((property) => property.id === ownerSelectedPropertyId)
+        ? [ownerSelectedPropertyId] : noticeProperties.map((property) => property.id),
+    [noticeProperties, ownerSelectedPropertyId],
+  );
 
   useEffect(() => {
-    if (!noticePropId) return;
+    let active = true;
+    if (!currentUser?.id || !UUID_PATTERN.test(currentUser.id)) {
+      setNoticeProperties([]);
+      setNoticePropertiesError('');
+      setNoticePropertiesLoading(false);
+      return () => { active = false; };
+    }
+    setNoticePropertiesLoading(true);
+    setNoticePropertiesError('');
+    void listOwnerPropertySummaries({ limit: 50, offset: 0, status: 'APPROVED' })
+      .then((result) => {
+        if (!active) return;
+        setNoticeProperties(result.items
+          .filter((property) => UUID_PATTERN.test(property.id) && property.approvalStatus === 'APPROVED')
+          .map((property) => ({ id: property.id, name: property.propertyName || property.propertyCode })));
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error('Owned approved properties could not be loaded for notices.', error);
+        setNoticeProperties([]);
+        setNoticePropertiesError('Approved properties could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setNoticePropertiesLoading(false);
+      });
+    return () => { active = false; };
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (!noticeProperties.some((property) => property.id === noticePropId)) {
+      setNoticePropId(noticeProperties[0]?.id || '');
+      setNoticeRecipientCount(null);
+      return;
+    }
+    let active = true;
     void (async () => {
       try {
-        const { data } = await supabase.rpc('owner_notice_recipient_count_v1', { p_property_id: noticePropId });
-        setNoticeRecipientCount(typeof data === 'number' ? data : null);
-      } catch {
-        setNoticeRecipientCount(null);
+        const { data, error } = await supabase.rpc('owner_notice_recipient_count_v1', { p_property_id: noticePropId });
+        if (error) throw error;
+        if (active) setNoticeRecipientCount(typeof data === 'number' ? data : null);
+      } catch (error) {
+        console.error('Notice recipient count could not be loaded.', error);
+        if (active) setNoticeRecipientCount(null);
       }
     })();
-  }, [noticePropId]);
+    return () => { active = false; };
+  }, [noticePropId, noticeProperties]);
 
   const [parcelDesc, setParcelDesc] = useState('');
   const [parcelTenantId, setParcelTenantId] = useState('usr-tenant-1');
@@ -132,7 +182,13 @@ export const OwnerMorePage: React.FC = () => {
           ))}
         </select>
         <p className="text-[#64748B] dark:text-[#9CA3AF]">
-          {noticeRecipientCount === null ? 'Checking active tenant recipients...' : `${noticeRecipientCount} active tenant recipient${noticeRecipientCount === 1 ? '' : 's'}`}
+          {noticeRecipientCount === null
+            ? noticePropertiesLoading
+              ? 'Loading approved properties...'
+              : noticeProperties.length === 0
+                ? noticePropertiesError || 'No approved properties available.'
+                : 'Unable to load active tenant recipients.'
+            : `${noticeRecipientCount} active tenant recipient${noticeRecipientCount === 1 ? '' : 's'}`}
         </p>
         <select
           value={noticeCategory}
@@ -248,10 +304,14 @@ export const OwnerMorePage: React.FC = () => {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (!noticeProperties.some((property) => property.id === noticePropId)) {
+                setNoticeStatus('Select an approved property before publishing a notice.');
+                return;
+              }
               if (!noticeTitle.trim() || !noticeMsg.trim()) return;
               setNoticeStatus('');
               try {
-                await createNotice({
+                const pushStarted = await createNotice({
                   propertyId: noticePropId,
                   title: noticeTitle.trim(),
                   message: noticeMsg.trim(),
@@ -261,7 +321,9 @@ export const OwnerMorePage: React.FC = () => {
                 });
                 setNoticeTitle('');
                 setNoticeMsg('');
-                setNoticeStatus('Notice published to active tenants.');
+                setNoticeStatus(pushStarted
+                  ? 'Notice published to active tenants.'
+                  : 'Notice published; push delivery is queued for retry.');
               } catch (error) {
                 setNoticeStatus(error instanceof Error ? error.message : 'Notice could not be published.');
               }
@@ -272,9 +334,11 @@ export const OwnerMorePage: React.FC = () => {
             <select
               value={noticePropId}
               onChange={(e) => setNoticePropId(e.target.value)}
+              disabled={noticeProperties.length === 0}
               className="w-full h-9 px-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#374151] bg-[#F8FAFC] dark:bg-[#1F2937]"
             >
-              {ownerProps.map((p) => (
+              {noticeProperties.length === 0 && <option value="">No approved properties available</option>}
+              {noticeProperties.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -313,7 +377,7 @@ export const OwnerMorePage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#374151]">
                 {notices
-                  .filter((n) => scopedPropIds.includes(n.propertyId))
+                  .filter((n) => scopedNoticePropIds.includes(n.propertyId))
                   .map((n) => (
                     <tr key={n.id}>
                       <td className="py-2.5 pr-3">{properties.find((p) => p.id === n.propertyId)?.name}</td>

@@ -302,7 +302,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     const expectedUserId = user?.id ?? activeUserId.current;
-    if (Capacitor.isNativePlatform() && expectedUserId) {
+    if (expectedUserId) {
       const preparation: NotificationLogoutPreparation = { userId: expectedUserId };
       window.dispatchEvent(new CustomEvent('pgbuddy:notification-logout-start', {
         detail: preparation,
@@ -312,7 +312,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {
         console.warn('Local notification cleanup could not be completed.');
       }
+    }
 
+    if (Capacitor.isNativePlatform() && expectedUserId) {
       if (navigator.onLine) {
         try {
           const installationId = localStorage.getItem('pgbuddy.push.installationId');

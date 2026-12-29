@@ -5,6 +5,7 @@ import { usePGFinder } from '../../context/PGFinderContext';
 import { StatusText, ThemeSwitch } from '../../components/ui/Primitives';
 import { useTenantLanguage } from '../../utils/tenantI18n';
 import { supabase } from '../../lib/supabase';
+import { NotificationPermissionSettings } from '../../features/notifications/NotificationPermissionSettings';
 
 export const TenantProfilePage: React.FC = () => {
   const { language, setLanguage } = useTenantLanguage();
@@ -34,6 +35,30 @@ export const TenantProfilePage: React.FC = () => {
   const [subject, setSubject] = useState('');
   const [ticketSent, setTicketSent] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    if (!currentUser?.id) return () => { active = false; };
+    void supabase.from('notification_preferences')
+      .select('push_enabled,transactional_enabled,announcements_enabled,rent_reminders_enabled,startup_events_enabled,promotional_enabled')
+      .eq('user_id', currentUser.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          console.warn('Notification preferences could not be loaded.');
+          return;
+        }
+        if (!data) return;
+        setPushEnabled(data.push_enabled);
+        setTransactionalEnabled(data.transactional_enabled);
+        setAnnouncementsEnabled(data.announcements_enabled);
+        setRentReminders(data.rent_reminders_enabled);
+        setEventAlerts(data.startup_events_enabled);
+        setPromoEnabled(data.promotional_enabled);
+      });
+    return () => { active = false; };
+  }, [currentUser?.id]);
+
   const myStays = stays.filter((s) => s.tenantId === currentUser?.id);
   const myLocationRequests = locationRequests.filter((l) => l.tenantId === currentUser?.id);
   const myTickets = supportTickets.filter((t) => t.userId === currentUser?.id);
@@ -55,21 +80,6 @@ export const TenantProfilePage: React.FC = () => {
       promotionalEnabled: patch.promotionalEnabled ?? promoEnabled,
     };
 
-    useEffect(() => {
-      void supabase.from('notification_preferences')
-        .select('push_enabled,transactional_enabled,announcements_enabled,rent_reminders_enabled,startup_events_enabled,promotional_enabled')
-        .eq('user_id', currentUser?.id || '')
-        .maybeSingle()
-        .then(({ data }) => {
-          if (!data) return;
-          setPushEnabled(data.push_enabled);
-          setTransactionalEnabled(data.transactional_enabled);
-          setAnnouncementsEnabled(data.announcements_enabled);
-          setRentReminders(data.rent_reminders_enabled);
-          setEventAlerts(data.startup_events_enabled);
-          setPromoEnabled(data.promotional_enabled);
-        });
-    }, [currentUser?.id]);
     setPushEnabled(next.pushEnabled);
     setTransactionalEnabled(next.transactionalEnabled);
     setAnnouncementsEnabled(next.announcementsEnabled);
@@ -187,6 +197,7 @@ export const TenantProfilePage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#374151] bg-white dark:bg-[#111827] p-4 space-y-3">
           <h2 className="text-sm font-semibold">Preferences &amp; Privacy</h2>
+          <NotificationPermissionSettings />
           <div className="flex items-center justify-between text-xs py-1.5 border-b border-[#E2E8F0] dark:border-[#374151]">
             <span>App Language</span>
             <select

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Skeleton } from '../../components/ui/AnimationAndSkeleton';
+import { NotificationPermissionSettings } from '../../features/notifications/NotificationPermissionSettings';
 
 const fields = [
   ['push_enabled', 'Push notifications'],
@@ -92,6 +93,7 @@ export function OwnerNotificationSettings({ ownerId }: { ownerId?: string }) {
 
   return (
     <div className="opr-settings-content">
+      <NotificationPermissionSettings />
       {loading ? (
         <div role="status" aria-label="Loading notification preferences"><Skeleton className="h-40 w-full" /></div>
       ) : preferences ? (

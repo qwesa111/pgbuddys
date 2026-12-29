@@ -78,9 +78,26 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [unsupported, setUnsupported] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
   const [locationRequiredOpen, setLocationRequiredOpen] = useState(false);
+  const [notificationFlowReady, setNotificationFlowReady] = useState(false);
   const dismissedThisSession = useRef(false);
   const [dismissedVersion, setDismissedVersion] = useState(0);
   const onLocationRequiredEnabled = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const refreshNotificationFlow = (event?: Event) => {
+      const eventUserId = (event as CustomEvent<{ userId?: string }> | undefined)?.detail?.userId;
+      if (eventUserId && eventUserId !== user?.id) return;
+      try {
+        setNotificationFlowReady(Boolean(user?.id
+          && localStorage.getItem(`pgbuddy.notification-flow-complete:${user.id}`) === '1'));
+      } catch {
+        setNotificationFlowReady(true);
+      }
+    };
+    refreshNotificationFlow();
+    window.addEventListener('pgbuddy:notification-flow-complete', refreshNotificationFlow);
+    return () => window.removeEventListener('pgbuddy:notification-flow-complete', refreshNotificationFlow);
+  }, [user?.id]);
 
   const checkPermission = useCallback(async () => {
     if (Capacitor.isNativePlatform()) {
@@ -153,12 +170,12 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [userId, permissionStatus]);
 
   useEffect(() => {
-    if (!user || !['PG_OWNER', 'TENANT'].includes(role || '') || profile?.registration_status !== 'COMPLETED' || dismissedThisSession.current) return;
+    if (!user || !notificationFlowReady || !['PG_OWNER', 'TENANT'].includes(role || '') || profile?.registration_status !== 'COMPLETED' || dismissedThisSession.current) return;
     try {
       if (['1', '2'].includes(localStorage.getItem(`pgbuddy-location-prompted:${user.id}`) || '')) return;
     } catch { return; }
     setPromptOpen(true);
-  }, [role, user?.id, profile?.registration_status]);
+  }, [notificationFlowReady, role, user?.id, profile?.registration_status]);
 
   const requestLocation = useCallback(async (forceFresh = false): Promise<CurrentLocation | null> => {
     if (Capacitor.isNativePlatform()) {

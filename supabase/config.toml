@@ -67,3 +67,10 @@ verify_jwt = false
 
 [functions.governance-audit-archive]
 verify_jwt = false
+
+# Push processing validates either the server-only job secret or an active AAL2 Super Admin.
+[functions.notification-push-worker]
+verify_jwt = false
+
+[functions.notification-push-trigger]
+verify_jwt = true
