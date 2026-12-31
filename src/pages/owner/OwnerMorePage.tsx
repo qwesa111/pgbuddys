@@ -1,3 +1,4 @@
+import { OwnerParcelsPage } from '../../features/parcels-visitors/ParcelsVisitorsPage';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, LogOut } from 'lucide-react';
@@ -130,8 +131,6 @@ export const OwnerMorePage: React.FC = () => {
     return () => { active = false; };
   }, [noticePropId, noticeProperties]);
 
-  const [parcelDesc, setParcelDesc] = useState('');
-  const [parcelTenantId, setParcelTenantId] = useState('usr-tenant-1');
 
   const [staffName, setStaffName] = useState('');
   const [staffMobile, setStaffMobile] = useState('');
@@ -395,89 +394,7 @@ export const OwnerMorePage: React.FC = () => {
         </div>
       )}
 
-      {section === 'parcels' && (
-        <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#374151] bg-white dark:bg-[#111827] p-4 space-y-3 text-xs">
-          <h2 className="text-sm font-semibold">Parcel Desk Log</h2>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!parcelDesc.trim()) return;
-              const tStay = stays.find((s) => s.tenantId === parcelTenantId);
-              addParcel({
-                propertyId: tStay?.propertyId || ownerProps[0]?.id || 'prop-1',
-                tenantId: parcelTenantId,
-                tenantName: tStay?.tenantName || 'Aarav Sharma',
-                description: parcelDesc.trim(),
-                instructions: 'Collect from Ground Floor Reception',
-                status: 'Ready for Collection',
-              });
-              setParcelDesc('');
-            }}
-            className="flex flex-wrap gap-2"
-          >
-            <select
-              value={parcelTenantId}
-              onChange={(e) => setParcelTenantId(e.target.value)}
-              className="h-9 px-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#374151] bg-[#F8FAFC] dark:bg-[#1F2937]"
-            >
-              {stays
-                .filter((s) => scopedPropIds.includes(s.propertyId))
-                .map((s) => (
-                  <option key={s.id} value={s.tenantId}>
-                    {s.tenantName}
-                  </option>
-                ))}
-            </select>
-            <input
-              type="text"
-              value={parcelDesc}
-              onChange={(e) => setParcelDesc(e.target.value)}
-              placeholder="Courier & description (e.g., Flipkart Box)"
-              className="flex-1 h-9 px-3 rounded-lg border border-[#E2E8F0] dark:border-[#374151] bg-[#F8FAFC] dark:bg-[#1F2937]"
-            />
-            <button type="submit" className="px-3.5 h-9 rounded-lg bg-[#047857] text-white font-semibold">
-              Log Parcel
-            </button>
-          </form>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="border-b border-[#E2E8F0] dark:border-[#374151] text-[#64748B]">
-                  <th className="py-2 pr-3 font-medium">Tenant</th>
-                  <th className="py-2 pr-3 font-medium">Parcel Details</th>
-                  <th className="py-2 pr-3 font-medium font-mono-num">Received At</th>
-                  <th className="py-2 pr-3 font-medium">Status</th>
-                  <th className="py-2 font-medium text-right">Update</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#374151]">
-                {parcels
-                  .filter((p) => scopedPropIds.includes(p.propertyId))
-                  .map((p) => (
-                    <tr key={p.id}>
-                      <td className="py-2.5 pr-3 font-semibold">{p.tenantName}</td>
-                      <td className="py-2.5 pr-3">{p.description}</td>
-                      <td className="py-2.5 pr-3 font-mono-num">{p.receivedAt}</td>
-                      <td className="py-2.5 pr-3"><StatusText status={p.status} /></td>
-                      <td className="py-2.5 text-right">
-                        <select
-                          value={p.status}
-                          onChange={(e) => updateParcelStatus(p.id, e.target.value as typeof p.status)}
-                          className="h-8 px-2 rounded-lg border border-[#E2E8F0] dark:border-[#374151] bg-[#F8FAFC] dark:bg-[#1F2937]"
-                        >
-                          <option value="Received">Received</option>
-                          <option value="Ready for Collection">Ready for Collection</option>
-                          <option value="Collected">Collected</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {section === 'parcels' && <OwnerParcelsPage />}
 
       {section === 'staff' && (
         <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#374151] bg-white dark:bg-[#111827] p-4 space-y-3 text-xs">

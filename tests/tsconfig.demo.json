@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../src/demo/DemoRoutes.tsx",
+    "../src/demo/demoConfig.ts",
+    "./demo-mode.test.ts"
+  ]
+}

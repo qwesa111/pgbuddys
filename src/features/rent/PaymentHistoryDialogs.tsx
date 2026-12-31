@@ -479,6 +479,7 @@ export function PaymentCorrectionDialog({
         explanation,
         idempotencyKey,
         replacementPaymentIdempotencyKey,
+        previewFingerprint: preview.previewFingerprint,
       });
       onSaved(result);
     } catch (reasonValue) {
@@ -566,18 +567,33 @@ export function PaymentCorrectionDialog({
         {preview && <section className="mt-4 rounded-2xl bg-emerald-50 p-4 text-sm">
           <h3 className="font-semibold text-emerald-950">Correction preview</h3>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            <p>Original amount: <b>{formatINR(preview.originalAmount)}</b></p>
-            <p>Corrected amount: <b>{formatINR(preview.correctedAmount)}</b></p>
+            <p>Original recorded payment: <b>{formatINR(preview.originalAmount)}</b></p>
+            <p>Corrected actual payment: <b>{formatINR(preview.correctedAmount)}</b></p>
             <p>Difference: <b>{formatINR(preview.difference)}</b></p>
             <p>Previous affected-invoice outstanding: <b>{formatINR(preview.previousAffectedInvoiceOutstanding)}</b></p>
             <p>Updated affected-invoice outstanding: <b>{formatINR(preview.updatedAffectedInvoiceOutstanding)}</b></p>
             <p>Previous total tenant outstanding: <b>{formatINR(preview.previousTotalOutstanding)}</b></p>
             <p>Updated total tenant outstanding: <b>{formatINR(preview.updatedTotalOutstanding)}</b></p>
-            <p>Available in original invoice scope: <b>{formatINR(preview.availableAfterCorrection)}</b></p>
+            <p>Invoice allocation capacity: <b>{formatINR(preview.availableAfterCorrection)}</b></p>
+            <p>Replacement invoice allocations: <b>{formatINR(preview.replacementAllocationsTotal)}</b></p>
+            <p>Previous authorized credit: <b>{formatINR(preview.previousAuthorizedCredit)}</b></p>
+            <p>Updated authorized credit: <b>{formatINR(preview.updatedAuthorizedCredit)}</b></p>
+            <p>Corrected amount left unallocated: <b>{formatINR(preview.correctedAmountUnallocated)}</b></p>
+            <p>Separately verified prior balance: <b>{formatINR(preview.separatelyValidatedPreexistingUnallocated)}</b></p>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div><p className="font-medium">Previous allocations</p>{preview.previousAllocations.map((allocation) => <p key={allocation.invoiceId}>{allocation.invoiceNumber} · {allocation.periodStart}–{allocation.periodEnd}: {formatINR(allocation.amount)}</p>)}</div>
             <div><p className="font-medium">Corrected allocations</p>{preview.allocations.map((allocation) => <p key={allocation.invoiceId}>{allocation.invoiceNumber} · {allocation.periodStart}–{allocation.periodEnd}: {formatINR(allocation.amount)}</p>)}</div>
+          </div>
+          <div className="mt-3 rounded-xl border border-emerald-200 p-3">
+            <p className="font-medium">Invoice-level changes</p>
+            {preview.invoiceChanges.map((change) => (
+              <p key={change.invoiceId} className="mt-1">
+                {change.invoiceNumber} · allocation {formatINR(change.previousAllocation)} → {formatINR(change.updatedAllocation)}
+                {' · '}outstanding {formatINR(change.previousOutstanding)} → {formatINR(change.updatedOutstanding)}
+                {' · '}change {formatINR(change.outstandingChange)}
+              </p>
+            ))}
           </div>
         </section>}
         </div>

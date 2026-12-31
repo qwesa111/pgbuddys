@@ -107,7 +107,7 @@ export const getTenantServiceRegistry = (counts: {
   parcels?: number;
   events?: number;
 }): RegisteredService[] => [
-  { id: 'visitor-pass', label: 'Visitor Pass', icon: <QrCode />, to: '/tenant/visitor-pass', keywords: ['visitor', 'guest', 'friend', 'family', 'visitor pass', 'visitor qr', 'guest meals', 'entry', 'checkout'], category: 'Accommodation', customizable: true },
+  { id: 'visitor-pass', label: 'Visitor Pass', icon: <QrCode />, to: '/tenant/visitors', keywords: ['visitor', 'guest', 'friend', 'family', 'visitor pass', 'visitor qr', 'guest meals', 'entry', 'checkout'], category: 'Accommodation', customizable: true },
   { id: 'my-pg', label: 'My PG', icon: <Building2 />, to: '/tenant/my-pg', keywords: ['stay', 'accommodation', 'room'], category: 'Accommodation', customizable: true },
   { id: 'room-bed', label: 'Room & Bed Details', icon: <BedDouble />, to: '/tenant/my-pg', keywords: ['bed', 'room', 'sharing'], category: 'Accommodation', customizable: true },
   { id: 'pg-rules', label: 'PG Rules & Policies', icon: <FileText />, to: '/tenant/my-pg?tab=rules', keywords: ['rules', 'policy', 'agreement'], category: 'Accommodation', customizable: true },
@@ -157,7 +157,7 @@ export const getOwnerServiceRegistry = (counts: {
   locationRequests?: number;
 }): RegisteredService[] => ([
   { id: 'reports-analytics', label: 'Reports & Analytics', icon: <FileBarChart />, tone: 'analytics', to: '/owner/tracking-analytics?tab=reports', keywords: ['reports', 'analytics'], category: 'Tracking & Analytics' },
-  { id: 'visitor-management', label: 'Guest Passes', icon: <ContactRound />, tone: 'guests', to: '/owner/visitor-management', keywords: ['visitor', 'visitors', 'guest', 'friend', 'family', 'visitor management', 'visitor pass', 'guest meals', 'visitor qr', 'visitor approval', 'entry', 'checkout'], category: 'Daily Operations', count: counts.visitorRequests, customizable: true },
+  { id: 'visitor-management', label: 'Guest Passes', icon: <ContactRound />, tone: 'guests', to: '/owner/visitors', keywords: ['visitor', 'visitors', 'guest', 'friend', 'family', 'visitor management', 'visitor pass', 'guest meals', 'visitor qr', 'visitor approval', 'entry', 'checkout'], category: 'Daily Operations', count: counts.visitorRequests, customizable: true },
   { id: 'add-pg', label: 'Add PG', icon: <Plus />, tone: 'property', to: '/owner/properties?wizard=1', keywords: ['add', 'new pg', 'property'], category: 'Property Management', customizable: true },
   { id: 'my-properties', label: 'My Properties', icon: <Building2 />, tone: 'property', to: '/owner/properties', keywords: ['properties', 'pg'], category: 'Property Management', customizable: true },
   { id: 'floors-beds', label: 'Floors & Beds', icon: <BedDouble />, tone: 'floors', to: '/owner/floors-beds', keywords: ['floor', 'floors', 'room', 'rooms', 'bed', 'beds', 'vacancy', 'vacancies', 'occupancy', 'available beds', 'room management', 'bed management', 'inventory'], category: 'Property Management', customizable: true },
@@ -176,7 +176,7 @@ export const getOwnerServiceRegistry = (counts: {
   { id: 'complaints', label: 'Complaints', icon: <MessageSquareWarning />, tone: 'complaints', to: '/owner/more?section=complaints', keywords: ['complaint', 'issue'], category: 'Daily Operations', count: counts.complaints, customizable: true },
   { id: 'food-mess', label: 'Food & Mess Menu', icon: <Utensils />, tone: 'food', to: '/owner/more?section=food', keywords: ['food', 'mess', 'menu'], category: 'Daily Operations', customizable: true },
   { id: 'notices', label: 'Notices', icon: <Megaphone />, tone: 'notices', to: '/owner/more?section=notices', keywords: ['notice', 'announcement'], category: 'Daily Operations', customizable: true },
-  { id: 'parcels', label: 'Parcels', icon: <Package />, tone: 'parcels', to: '/owner/more?section=parcels', keywords: ['parcel', 'package'], category: 'Daily Operations', count: counts.parcels, customizable: true },
+  { id: 'parcels', label: 'Parcels', icon: <Package />, tone: 'parcels', to: '/owner/parcels', keywords: ['parcel', 'package'], category: 'Daily Operations', count: counts.parcels, customizable: true },
   { id: 'staff-management', label: 'Staff Management', icon: <Contact />, tone: 'staff', to: '/owner/more?section=staff', keywords: ['staff', 'employee', 'staff management'], category: 'Daily Operations', customizable: true },
   { id: 'reviews-ratings', label: 'Reviews & Ratings', icon: <Star />, to: '/owner/reviews', keywords: ['review', 'rating'], category: 'Tracking & Analytics', customizable: true },
   { id: 'subscription-plans', label: 'Subscription & Plans', icon: <ClipboardCheck />, tone: 'subscriptions', to: '/owner/more?section=subscription', keywords: ['subscription', 'plan', 'billing'], category: 'Business & Growth', customizable: true },

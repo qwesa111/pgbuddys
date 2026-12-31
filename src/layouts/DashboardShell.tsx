@@ -1,3 +1,4 @@
+import { resolveServiceNotification } from '../features/parcels-visitors/api';
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -425,6 +426,10 @@ export const DashboardShell: React.FC<{ role: UserRole }> = ({ role }) => {
               <div
                 key={n.id}
                 onClick={() => {
+                  if (n.category === 'PARCEL' || n.category === 'VISITOR') {
+                    void resolveServiceNotification(n.id).then(async (route) => { setNotifOpen(false); navigate(route); await markNotificationRead(n.id); }).catch(() => { if (n.route) { setNotifOpen(false); navigate(n.route); } });
+                    return;
+                  }
                   void markNotificationRead(n.id).then(() => {
                     if (n.route) {
                       setNotifOpen(false);

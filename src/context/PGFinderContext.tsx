@@ -48,6 +48,8 @@ import {
   GuestMealRequest,
   VisitorRelation,
 } from '../types/pgfinder';
+import { formatIndianDateTime } from '../utils/formatters';
+const OWNER_NOTICE_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 import {
   INITIAL_ADMIN_NOTIFICATIONS,
   INITIAL_ADVERTISERS,
@@ -586,7 +588,7 @@ export const PGFinderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             });
         try {
           const { data, error } = await supabase.from('app_notifications')
-            .select('id,target_role,title,body,created_at,read_at,route,category,in_app_visible')
+            .select('id,target_role,title,body,created_at,read_at,route,category,event_type,reference_type,reference_id,in_app_visible')
             .eq('user_id', userId)
             .eq('in_app_visible', true)
             .order('created_at', { ascending: false })
@@ -601,16 +603,31 @@ export const PGFinderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               ? current
               : {
                   userId,
-                  items: (data || []).map((row) => ({
-                    id: row.id,
-                    targetRole: row.target_role,
-                    title: row.title,
-                    body: row.body,
-                    createdAt: new Date(row.created_at).toLocaleString('en-IN'),
-                    read: row.read_at !== null,
-                    route: row.route || undefined,
-                    category: row.category || undefined,
-                  })),
+                  items: (data || []).map((row) => {
+                    const ownerNotice = row.event_type === 'OWNER_NOTICE'
+                      || row.reference_type === 'OWNER_NOTICE'
+                      || row.category === 'NOTICE';
+                    const noticeReferenceId = typeof row.reference_id === 'string'
+                      && OWNER_NOTICE_UUID_PATTERN.test(row.reference_id)
+                      ? row.reference_id
+                      : null;
+                    return {
+                      id: row.id,
+                      targetRole: row.target_role,
+                      title: row.title,
+                      body: row.body,
+                      createdAt: Number.isNaN(new Date(row.created_at).getTime())
+                        ? 'Date unavailable'
+                        : formatIndianDateTime(row.created_at),
+                      read: row.read_at !== null,
+                      route: ownerNotice
+                        ? noticeReferenceId
+                          ? `/tenant/notices?notice=${encodeURIComponent(noticeReferenceId)}`
+                          : '/tenant/notices'
+                        : row.route || undefined,
+                      category: ownerNotice ? 'NOTICE' : row.category || undefined,
+                    };
+                  }),
                   loading: false,
                   error: '',
                 });

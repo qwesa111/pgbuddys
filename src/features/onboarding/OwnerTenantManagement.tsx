@@ -802,7 +802,7 @@ export function OwnerTenantDetailPage() {
             <div className="owner-detail-panel-heading"><h2><BedDouble size={18} />Room & Rent Details</h2></div>
             {terms ? <TermsSummary terms={terms} detailed /> : <p>Room and rent terms are not available.</p>}
             <p className="on-notice">Onboarding records show agreed terms only. They do not confirm a rent or security-deposit payment.</p>
-            {activeStay && <button type="button" className="owner-action-rent" onClick={() => setActionPreview({ action: 'rent', stayId: detail.stay?.id || null, propertyId: detail.property_id, name: detail.full_name, property: detail.propertyName, terms })}><Pencil size={16} />Edit Rent</button>}
+            {activeStay && <button type="button" className="owner-action-rent" onClick={() => setActionPreview({ action: 'rent', stayId: detail.stay?.id || null, propertyId: detail.property_id, name: detail.full_name, property: detail.propertyName, terms })}><Pencil size={16} />Edit Rent & Stay Type</button>}
           </HomeSection>
 
           <HomeSection className="on-panel owner-detail-panel owner-detail-transfer">

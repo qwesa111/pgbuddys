@@ -62,7 +62,7 @@ export function OwnerRequestRecords({ rows, view, onEditRent, onTransfer, onNavi
               {viewLink(row)}
               {['PENDING', 'AWAITING_CONFIRMATION'].includes(row.status) && review(row)}
               {row.status === 'APPROVED' && row.stayStatus === 'ACTIVE' && <>
-                <button type="button" className="owner-action-rent" onClick={() => onEditRent({ ...row, terms: currentTerms(row) })}><Pencil size={14} />Edit Rent</button>
+                <button type="button" className="owner-action-rent" onClick={() => onEditRent({ ...row, terms: currentTerms(row) })}><Pencil size={14} />Edit Rent & Stay Type</button>
                 <button type="button" className="owner-action-transfer" onClick={() => onTransfer({ ...row, terms: currentTerms(row) })}><ArrowLeftRight size={14} />Transfer</button>
               </>}
             </div>
@@ -81,7 +81,7 @@ export function OwnerRequestRecords({ rows, view, onEditRent, onTransfer, onNavi
             <td className="record-secondary">{row.propertyName || '—'}</td><td className="record-desktop">{row.terms?.sharingName || '—'}</td><td className="record-secondary record-stay">{label(row.stayId ? row.currentStayType : row.stayType)}</td><td className="record-desktop">{date(row.joiningDate)}</td><td className="record-desktop">{row.terms ? `${row.terms.floorName} / ${row.terms.roomNumber} / ${row.terms.bedLabel}` : '—'}</td><td className="record-desktop">{rentDisplay(row)}</td>
             <td className="record-status">{badge(row)}{row.stayStatus === 'ENDED' && <small>Ended stay</small>}</td><td className="record-desktop">{label(row.stayStatus)}</td><td className="record-desktop">{row.accountStatus || '—'}</td>
             <td className="record-actions"><div className="owner-table-actions">{viewLink(row, true)}{['PENDING', 'AWAITING_CONFIRMATION'].includes(row.status) && review(row)}
-              {row.status === 'APPROVED' && row.stayStatus === 'ACTIVE' && <details className="owner-table-menu"><summary aria-label={`More actions: ${row.fullName}`}><MoreHorizontal size={18} /></summary><div><button type="button" onClick={() => onEditRent({ ...row, terms: currentTerms(row) })}>Edit Rent</button><button type="button" onClick={() => onTransfer({ ...row, terms: currentTerms(row) })}>Transfer Tenant</button></div></details>}
+              {row.status === 'APPROVED' && row.stayStatus === 'ACTIVE' && <details className="owner-table-menu"><summary aria-label={`More actions: ${row.fullName}`}><MoreHorizontal size={18} /></summary><div><button type="button" onClick={() => onEditRent({ ...row, terms: currentTerms(row) })}>Edit Rent & Stay Type</button><button type="button" onClick={() => onTransfer({ ...row, terms: currentTerms(row) })}>Transfer Tenant</button></div></details>}
             </div></td>
           </motion.tr>)}
         </AnimatePresence></tbody>

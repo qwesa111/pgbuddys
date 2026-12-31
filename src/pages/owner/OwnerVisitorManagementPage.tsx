@@ -1,3 +1,4 @@
+import { OwnerVisitorsPage } from '../../features/parcels-visitors/ParcelsVisitorsPage';
 import React, { useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { useSearchParams } from 'react-router-dom';
@@ -8,6 +9,10 @@ import { VisitorRequest } from '../../types/pgfinder';
 import { publicAppUrl } from '../../lib/appUrl';
 
 export const OwnerVisitorManagementPage: React.FC = () => {
+  const [params] = useSearchParams();
+  return params.get('tab') === 'meals' ? <LegacyGuestMealsPage /> : <OwnerVisitorsPage />;
+};
+const LegacyGuestMealsPage: React.FC = () => {
   const {
     currentUser, properties, visitorRequests, visitorPolicies, guestMealRequests,
     reviewVisitorRequest, checkInVisitor, checkOutVisitor, updateVisitorPolicy,

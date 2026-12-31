@@ -5,6 +5,12 @@ import { inr, indianDate, onboardingRpc, refreshOnboarding, Terms } from './onbo
 import { InventoryRow } from '../properties/inventoryApi';
 import { transferInventory as inventoryPage, transferRpc, TransferQuote, requestTenantTransfer, refreshTransfers } from '../transfers/transferApi';
 import { TransferRequests, TransferTerms } from '../transfers/TransferRequests';
+import {
+  configuredStayConversionRent,
+  previewUnifiedRentalModification,
+  requestUnifiedRentalModification,
+} from '../rent/rentApi';
+import type { UnifiedRentalModificationPreview, StayType } from '../rent/rentApi';
 import './ownerTenantManagement.css';
 
 export interface TenantActionPreview {
@@ -49,6 +55,14 @@ export function OwnerTenantActionSheet({
   const [confirmTransfer, setConfirmTransfer] = useState(false);
   const [inventoryTotals, setInventoryTotals] = useState({floors: 0, sharing: 0, rooms: 0, beds: 0});
   const [loadingMore, setLoadingMore] = useState(false);
+  const [selectedStayType, setSelectedStayType] = useState<StayType>('MONTHLY');
+  const [configuredRentalBase, setConfiguredRentalBase] = useState(0);
+  const [unifiedPreview, setUnifiedPreview] = useState<UnifiedRentalModificationPreview | null>(null);
+  const [unifiedPreviewLoading, setUnifiedPreviewLoading] = useState(false);
+  const [dailyStayDays, setDailyStayDays] = useState(1);
+  const [collectionDay, setCollectionDay] = useState<number | null>(null);
+  const [dailyDeadlinePolicy, setDailyDeadlinePolicy] = useState<'JOINING_DATE' | 'CHECKOUT_DATE' | 'CUSTOM_DATE'>('CUSTOM_DATE');
+  const [dailyDeadlineDate, setDailyDeadlineDate] = useState(indianDate());
   const inventoryScope = useRef('');
   inventoryScope.current = `${preview?.propertyId || ''}:${floorId}:${sharingId}:${roomId}`;
 
@@ -69,6 +83,13 @@ export function OwnerTenantActionSheet({
     setNotes('');
     setRentReason('Owner rent revision');
     setIdempotencyKey(crypto.randomUUID());
+    setSelectedStayType(preview.terms?.stayType || 'MONTHLY');
+    setConfiguredRentalBase(Number(preview.terms?.baseRent || 0));
+    setUnifiedPreview(null);
+    setDailyStayDays(1);
+    setCollectionDay(null);
+    setDailyDeadlinePolicy('CUSTOM_DATE');
+    setDailyDeadlineDate(indianDate());
   }, [preview]);
   useEffect(() => {
     if (!preview || preview.action !== 'transfer') return;
@@ -107,6 +128,60 @@ export function OwnerTenantActionSheet({
   }, [preview, floorId, roomId, rooms]);
 
   useEffect(() => {
+    if (!preview || preview.action !== 'rent' || !preview.terms?.bedId) return;
+    let active = true;
+    if (selectedStayType === preview.terms?.stayType) {
+      setConfiguredRentalBase(Number(preview.terms?.baseRent || 0));
+      return () => { active = false; };
+    }
+    void configuredStayConversionRent(
+      preview.propertyId,
+      preview.terms.bedId,
+      preview.terms.roomId,
+      preview.terms.bedLabel,
+      selectedStayType,
+      false,
+    ).then((result) => {
+      if (!active) return;
+      setConfiguredRentalBase(result.baseRent);
+      setRent(current => current === '' || current === preview.terms?.agreedRent ? String(result.baseRent) : current);
+    }).catch((reason) => {
+      if (active) setError(reason instanceof Error ? reason.message : 'Configured target rent could not be loaded.');
+    });
+    return () => { active = false; };
+  }, [preview, selectedStayType]);
+
+  useEffect(() => {
+    if (!preview || preview.action !== 'rent' || !preview.stayId) return;
+    const numericRent = Number(rent);
+    if (!rent.trim() || !Number.isFinite(numericRent) || numericRent < 0) {
+      setUnifiedPreview(null);
+      return;
+    }
+    let active = true;
+    setUnifiedPreviewLoading(true);
+    setUnifiedPreview(null);
+    const timer = window.setTimeout(() => {
+      void previewUnifiedRentalModification(preview.stayId!, selectedStayType, numericRent, {
+        effectiveDate,
+        dailyStayDays,
+        dailyDeadlinePolicy,
+        dailyDeadlineDate,
+        graceDays: 5,
+        collectionDay,
+        ownerNotes: rentReason,
+      }).then((result) => {
+        if (active) setUnifiedPreview(result);
+      }).catch((reason) => {
+        if (active) setError(reason instanceof Error ? reason.message : 'Rental modification preview could not be loaded.');
+      }).finally(() => {
+        if (active) setUnifiedPreviewLoading(false);
+      });
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [preview, rent, selectedStayType, effectiveDate, dailyStayDays, dailyDeadlinePolicy, dailyDeadlineDate, collectionDay, rentReason]);
+
+  useEffect(() => {
     if (!preview) return;
     const previous = document.activeElement as HTMLElement | null;
     const dialog = content.current?.closest('[role="dialog"]');
@@ -133,6 +208,7 @@ export function OwnerTenantActionSheet({
   if (!preview) return null;
   const { action, name, property, terms } = preview;
   const editRent = action === 'rent';
+  const sourceStayType = terms?.stayType ?? unifiedPreview?.sourceStayType;
   const closeSidebar = () => {
     if (busy || closing) return;
     setClosing(true);
@@ -145,7 +221,7 @@ export function OwnerTenantActionSheet({
     ? (destinationBed?.effective_daily_rent ?? destinationBed?.daily_rent ?? 0)
     : (destinationBed?.effective_monthly_rent ?? destinationBed?.monthly_rent ?? 0));
   const revisedRentNumber = Number(rent || 0);
-  const revisedBaseEffective = editRent ? (revisedBase || currentBase) : revisedBase;
+  const revisedBaseEffective = editRent ? (configuredRentalBase || revisedBase || currentBase) : revisedBase;
   const revisedDiscount = Math.max(0, revisedBaseEffective - revisedRentNumber);
   const revisedDiscountPercent = revisedBaseEffective > 0
     ? (revisedDiscount / revisedBaseEffective) * 100
@@ -172,18 +248,48 @@ export function OwnerTenantActionSheet({
   };
   const submit = async () => {
     if (!preview.stayId) { setError('Active stay not found. Refresh the record and retry.'); return; }
+    if (!rentReason.trim() || rentReason.trim().length < 3) {
+      setError('A reason of at least 3 characters is required.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       if (editRent) {
-        await onboardingRpc('owner_edit_tenant_rent_v1', {
-          p_stay_id: preview.stayId,
-          p_agreed_rent: Number(rent),
-          p_effective_date: effectiveDate,
-          p_revision_reason: rentReason,
-          p_idempotency_key: idempotencyKey,
-        });
-        await refreshOnboarding();
+        if (!sourceStayType) {
+          throw new Error('Refresh the financial preview to confirm the current stay type.');
+        }
+        if (selectedStayType === sourceStayType) {
+          if (!unifiedPreview?.previewFingerprint) {
+            throw new Error('Refresh the financial preview before saving this rent revision.');
+          }
+          await onboardingRpc('owner_edit_tenant_rent_v1', {
+            p_stay_id: preview.stayId,
+            p_agreed_rent: Number(rent),
+            p_effective_date: effectiveDate,
+            p_revision_reason: rentReason,
+            p_idempotency_key: idempotencyKey,
+            p_expected_stay_type: sourceStayType,
+            p_preview_fingerprint: unifiedPreview?.previewFingerprint,
+          });
+          await refreshOnboarding();
+        } else {
+          if (!unifiedPreview || unifiedPreviewLoading) throw new Error('The financial preview is not ready.');
+          await requestUnifiedRentalModification({
+            stayId: preview.stayId,
+            targetStayType: selectedStayType,
+            agreedRent: Number(rent),
+            effectiveDate,
+            dailyStayDays,
+            dailyDeadlinePolicy,
+            dailyDeadlineDate,
+            ownerNotes: rentReason,
+            idempotencyKey,
+            graceDays: 5,
+            collectionDay,
+          });
+          await refreshOnboarding();
+        }
       } else {
         if (!bedId) throw new Error('Select a new available bed.');
         if (!confirmTransfer || !transferQuote) {
@@ -201,7 +307,11 @@ export function OwnerTenantActionSheet({
         setConfirmTransfer(false);
         await refreshTransfers();
       }
-      onSuccess?.(editRent ? 'Tenant rent revised successfully.' : 'Transfer request sent successfully. Waiting for tenant confirmation.');
+      onSuccess?.(editRent
+        ? (sourceStayType && selectedStayType !== sourceStayType
+          ? 'Stay-type rental modification sent to the tenant for approval.'
+          : 'Tenant rent revised successfully.')
+        : 'Transfer request sent successfully. Waiting for tenant confirmation.');
       setBusy(false);
       setClosing(true);
       window.setTimeout(onClose, 260);
@@ -216,7 +326,7 @@ export function OwnerTenantActionSheet({
       <aside ref={content} className={`owner-action-sidebar ${editRent ? 'is-rent' : 'is-transfer'} ${closing ? 'is-closing' : ''}`} role="dialog" aria-modal="true" aria-label={editRent ? 'Edit Tenant Rent' : 'Transfer Tenant'}>
         <header className="owner-action-sidebar-header">
           <button type="button" className="owner-action-sidebar-back" aria-label="Back" onClick={closeSidebar}><ArrowLeft size={20} /></button>
-          <h1>{editRent ? 'Edit Tenant Rent' : 'Transfer Tenant'}</h1>
+          <h1>{editRent ? 'Edit Rent & Stay Type' : 'Transfer Tenant'}</h1>
           <button type="button" className="owner-action-sidebar-close" aria-label="Close" onClick={closeSidebar}><X size={20} /></button>
         </header>
 
@@ -248,12 +358,31 @@ export function OwnerTenantActionSheet({
             <section className="owner-action-card owner-action-card-purple">
               <h2><Wallet size={18} />Revised Rent</h2>
               <div className="owner-action-fields">
+                <label>Stay Type
+                  <select value={selectedStayType} onChange={event => {
+                    const next = event.target.value as StayType;
+                    setSelectedStayType(next);
+                    setUnifiedPreview(null);
+                  }}>
+                    <option value="DAILY">Daily</option>
+                    <option value="MONTHLY">Monthly</option>
+                  </select>
+                </label>
+                <p className="owner-action-change-indicator">
+                  {!sourceStayType
+                    ? 'Confirming current stay type…'
+                    : selectedStayType === sourceStayType
+                    ? `${selectedStayType === 'DAILY' ? 'Daily' : 'Monthly'} Rent Revision`
+                    : `${sourceStayType === 'DAILY' ? 'Daily' : 'Monthly'} → ${selectedStayType === 'DAILY' ? 'Daily' : 'Monthly'} Conversion`}
+                </p>
                 <label>Revised agreed rent
-                  <input type="number" min="0" max={currentBase || undefined} step="0.01" value={rent} onChange={event => setRent(event.target.value)} />
+                  <input type="number" min="0" step="0.01" value={rent} onChange={event => setRent(event.target.value)} />
                 </label>
                 <div className="owner-action-rent-summary">
                   <div><span>Discount amount</span><strong>{inr(revisedDiscount.toFixed(2))}</strong></div>
                   <div><span>Discount percentage</span><strong>{revisedDiscountPercent.toFixed(2)}%</strong></div>
+                  <div><span>Additional rent</span><strong>{inr(Math.max(0, revisedRentNumber - revisedBaseEffective).toFixed(2))}</strong></div>
+                  <div><span>Configured base rent</span><strong>{inr(configuredRentalBase ? configuredRentalBase.toFixed(2) : revisedBaseEffective.toFixed(2))}</strong></div>
                   <div className="owner-action-final-rent"><span>Final agreed rent</span><strong>{inr(revisedRentNumber.toFixed(2))}</strong></div>
                 </div>
                 <label>Effective date
@@ -263,6 +392,85 @@ export function OwnerTenantActionSheet({
                   <input type="text" maxLength={500} value={rentReason} onChange={event => setRentReason(event.target.value)} />
                 </label>
               </div>
+            </section>
+
+            {sourceStayType && selectedStayType !== sourceStayType && (
+              <section className="owner-action-card owner-action-card-neutral">
+                <h2>Billing Configuration</h2>
+                {selectedStayType === 'DAILY' ? (
+                  <div className="owner-action-fields">
+                    <label>Daily stay duration
+                      <input type="number" min="1" max="3650" value={dailyStayDays} onChange={event => setDailyStayDays(Number(event.target.value))} />
+                    </label>
+                    <label>Collection deadline policy
+                      <select value={dailyDeadlinePolicy} onChange={event => setDailyDeadlinePolicy(event.target.value as typeof dailyDeadlinePolicy)}>
+                        <option value="JOINING_DATE">Joining date</option>
+                        <option value="CHECKOUT_DATE">Checkout date</option>
+                        <option value="CUSTOM_DATE">Custom date</option>
+                      </select>
+                    </label>
+                    {dailyDeadlinePolicy === 'CUSTOM_DATE' && (
+                      <label>Collection date
+                        <input type="date" value={dailyDeadlineDate} onChange={event => setDailyDeadlineDate(event.target.value)} />
+                      </label>
+                    )}
+                  </div>
+                ) : (
+                  <div className="owner-action-fields">
+                    <label>Monthly collection day
+                      <input type="number" min="1" max="31" value={collectionDay ?? ''} onChange={event => setCollectionDay(event.target.value ? Number(event.target.value) : null)} />
+                    </label>
+                  </div>
+                )}
+              </section>
+            )}
+
+            <section className="owner-action-card owner-action-card-green">
+              <h2>Financial Settlement Preview</h2>
+              {unifiedPreviewLoading ? (
+                <p className="owner-action-loading"><LoaderCircle size={16} className="animate-spin" /> Calculating authoritative settlement…</p>
+              ) : unifiedPreview ? (
+                <dl className="owner-action-stat-grid">
+                  <div><dt>Revised invoice amount</dt><dd>{inr(String(unifiedPreview.proposedStay.newInvoiceAmount ?? unifiedPreview.proposedStay.dailyTotal ?? 0))}</dd></div>
+                  <div><dt>Final agreed rent</dt><dd>{inr(String(unifiedPreview.proposedStay.agreedRent ?? revisedRentNumber))}</dd></div>
+                  {unifiedPreview.settlement && (
+                    <>
+                      {unifiedPreview.settlement.originalCurrentInvoiceOutstanding !== undefined && (
+                        <div><dt>Current invoice outstanding before</dt><dd>{inr(String(unifiedPreview.settlement.originalCurrentInvoiceOutstanding))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.revisedCurrentOutstanding !== undefined && (
+                        <div><dt>Revised current invoice outstanding</dt><dd>{inr(String(unifiedPreview.settlement.revisedCurrentOutstanding))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.historicalOutstanding !== undefined && (
+                        <div><dt>Historical outstanding</dt><dd>{inr(String(unifiedPreview.settlement.historicalOutstanding))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.otherUnchangedInvoiceOutstanding !== undefined && (
+                        <div><dt>Other invoice outstanding</dt><dd>{inr(String(unifiedPreview.settlement.otherUnchangedInvoiceOutstanding))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.totalOutstanding !== undefined && (
+                        <div><dt>Total outstanding after modification</dt><dd>{inr(String(unifiedPreview.settlement.totalOutstanding))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.existingAvailableCredit !== undefined && (
+                        <div><dt>Existing unallocated payments</dt><dd>{inr(String(unifiedPreview.settlement.existingAvailableCredit))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.releasedExcessAllocation !== undefined && (
+                        <div><dt>Credit released by this change</dt><dd>{inr(String(unifiedPreview.settlement.releasedExcessAllocation))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.creditAppliedToNewInvoice !== undefined && (
+                        <div><dt>Credit applied to new invoice</dt><dd>{inr(String(unifiedPreview.settlement.creditAppliedToNewInvoice))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.remainingCredit !== undefined && (
+                        <div><dt>Remaining authorized credit</dt><dd>{inr(String(unifiedPreview.settlement.remainingCredit))}</dd></div>
+                      )}
+                      {unifiedPreview.settlement.newInvoiceOutstanding !== undefined && (
+                        <div><dt>New invoice outstanding</dt><dd>{inr(String(unifiedPreview.settlement.newInvoiceOutstanding))}</dd></div>
+                      )}
+                    </>
+                  )}
+                </dl>
+              ) : (
+                <p>Enter a valid agreed rent to calculate the settlement.</p>
+              )}
             </section>
 
             <section className="owner-action-card owner-action-comparison">
@@ -353,7 +561,9 @@ export function OwnerTenantActionSheet({
           {error && <p className="on-error owner-action-inline-error" role="alert">{error}</p>}
           <p className="on-notice" role="status">
             {editRent
-            ? 'An eligible current-cycle invoice is recalculated from the revised rent. Recorded payments and allocations are preserved. If allocated payments exceed the corrected invoice, the rent revision is blocked for safe credit or refund handling.'
+            ? (selectedStayType === terms?.stayType
+              ? 'The revised agreed rent applies to the eligible current invoice and future generated billing cycles. Excess allocations are released as tenant credit without changing the actual payment record.'
+              : 'The previous billing period will be settled and the new stay type will take effect after tenant approval and the selected effective date. Eligible advance credit will be applied to the new invoice.')
             : 'The tenant must accept this request in My Requests before the accommodation transfer can take effect. Current accommodation and rent remain unchanged while awaiting acceptance. If rent changes, an eligible current-cycle invoice is recalculated after acceptance; historical invoices and recorded payments are preserved.'}
           </p>
         </div>
@@ -392,7 +602,7 @@ export function OwnerTenantActionSheet({
         </div>}
         <footer className="owner-action-sidebar-footer">
           <button type="button" className="owner-action-cancel" disabled={busy} onClick={closeSidebar}>Cancel</button>
-          <button type="button" className="owner-action-primary" disabled={busy || !rent || (!editRent && !bedId)} onClick={() => void submit()}>{busy && <LoaderCircle size={16} className="animate-spin" />}{busy ? 'Saving…' : editRent ? 'Save Changes' : 'Send Transfer Request'}</button>
+          <button type="button" className="owner-action-primary" disabled={busy || !rent || unifiedPreviewLoading || (editRent && !unifiedPreview) || (!editRent && !bedId)} onClick={() => void submit()}>{busy && <LoaderCircle size={16} className="animate-spin" />}{busy ? 'Saving…' : editRent ? (selectedStayType === sourceStayType ? 'Confirm Rent Revision' : 'Send Request to Tenant') : 'Send Transfer Request'}</button>
         </footer>
       </aside>
     </div>,

@@ -82,6 +82,23 @@ function safePushTemplate(category: unknown, eventType: unknown): { title: strin
   if (c === 'CHECKOUT') {
     return { title: 'Checkout update', body: 'Your checkout request has been updated.' };
   }
+  if (c === 'PARCEL') {
+    if (e === 'REQUEST_CREATED') return { title: 'New parcel request', body: 'A parcel request needs your attention.' };
+    if (e === 'RECEIVED') return { title: 'Parcel received', body: 'Your PG owner has received your parcel.' };
+    if (e === 'COLLECTED') return { title: 'Parcel collected', body: 'Your parcel has been marked as collected.' };
+    if (e === 'REQUEST_CANCELLED') return { title: 'Parcel request cancelled', body: 'A parcel request was cancelled.' };
+    return { title: 'Parcel update', body: 'Open PG Buddy to view the latest parcel update.' };
+  }
+  if (c === 'VISITOR') {
+    if (e === 'REQUEST_CREATED') return { title: 'New visitor request', body: 'A visitor pass request needs your attention.' };
+    if (e === 'REQUEST_APPROVED') return { title: 'Visitor pass approved', body: 'Your approved visitor QR pass is ready.' };
+    if (e === 'REQUEST_REJECTED') return { title: 'Visitor request rejected', body: "Open PG Buddy to view the owner's reason." };
+    if (e === 'CHECKED_IN') return { title: 'Visitor checked in', body: 'Your visitor has checked in at the PG.' };
+    if (e === 'CHECKED_OUT') return { title: 'Visitor checked out', body: 'Your visitor has checked out of the PG.' };
+    if (e === 'REQUEST_CANCELLED') return { title: 'Visitor request cancelled', body: 'A visitor request was cancelled.' };
+    if (e === 'PASS_REVOKED') return { title: 'Visitor pass revoked', body: 'Your visitor pass is no longer valid.' };
+    return { title: 'Visitor update', body: 'Open PG Buddy to view the latest visitor update.' };
+  }
   if (c.startsWith('JOIN') || e.includes('JOIN') || e.includes('ONBOARD')) {
     return { title: 'Joining request update', body: 'Your joining request status has been updated.' };
   }
@@ -315,16 +332,20 @@ async function sendFcm(
   ttlSeconds: number,
 ): Promise<FcmResult> {
   const template = safePushTemplate(row.category, row.event_type);
+  const isNotice = row.category === 'NOTICE' || row.event_type === 'OWNER_NOTICE';
   const payload = {
     message: {
       token: row.fcm_token,
       notification: template,
       android: {
         ttl: `${ttlSeconds}s`,
-        priority: row.priority === 'URGENT' || row.priority === 'HIGH' ? 'high' : 'normal',
+        priority: isNotice || row.priority === 'URGENT' || row.priority === 'HIGH' ? 'high' : 'normal',
         notification: {
           channel_id: row.channel_id,
-          sound: row.channel_id === 'pgbuddy_notices_v1' ? 'pgbuddy_notice' : 'default',
+          sound: ['pgbuddy_notices_v2', 'pgbuddy_notices_v3'].includes(row.channel_id)
+            ? 'pgbuddy_notice'
+            : 'default',
+          ...(isNotice ? { notification_priority: 'PRIORITY_HIGH' } : {}),
           tag: row.logical_notification_id,
         },
       },

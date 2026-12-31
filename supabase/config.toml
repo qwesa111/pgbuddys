@@ -74,3 +74,6 @@ verify_jwt = false
 
 [functions.notification-push-trigger]
 verify_jwt = true
+
+[functions.visitor-media]
+verify_jwt = false

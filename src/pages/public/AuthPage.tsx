@@ -1,4 +1,6 @@
 import { consumeQrReturn } from '../../features/onboarding/onboardingReturn';
+// DEMO integration: removable login entry; never creates an authentication session.
+import { DEMO_ENABLED, openDemo } from '../../demo/demoConfig';
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Building2, Check, Eye, EyeOff, Loader2, LockKeyhole, Mail, ShieldCheck, Tag, UserRound } from 'lucide-react';
@@ -1192,6 +1194,14 @@ export const AuthPage: React.FC = () => {
             </form>
           )}
 
+          {mode === 'login' && DEMO_ENABLED && <section className="mt-6 border-t border-slate-200 pt-5 text-center dark:border-slate-700">
+            <h2 className="text-base font-semibold">Explore PGBuddy</h2>
+            <p className="mt-1 text-sm text-slate-500">Experience PGBuddy without creating an account.</p>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => openDemo('tenant')} className="min-h-11 rounded-xl border border-[#087F23] text-sm font-semibold text-[#087F23] dark:text-emerald-400"><UserRound className="mr-1 inline h-4 w-4" />Tenant Demo</button>
+              <button type="button" onClick={() => openDemo('owner')} className="min-h-11 rounded-xl bg-[#087F23] text-sm font-semibold text-white"><Building2 className="mr-1 inline h-4 w-4" />PG Owner Demo</button>
+            </div>
+          </section>}
           {mode === 'forgot' && (
             <form onSubmit={!otpSent ? handleSendRecovery : !otpVerified ? handleVerifyRecovery : handleResetPassword} className="auth-enter space-y-4">
               <div className="mb-6 flex justify-center"><BrandWordmark /></div>

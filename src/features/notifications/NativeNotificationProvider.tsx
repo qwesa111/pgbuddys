@@ -15,12 +15,13 @@ import {
   isSupported,
   onMessage,
 } from './firebaseWeb';
+import { reportNoticeFcmDiagnostic } from './nativeNotificationSoundDiagnostics';
 
 const INSTALLATION_KEY = 'pgbuddy.push.installationId';
 const INSTALLATION_SECRET_KEY = 'pgbuddy.push.installationSecret';
 const PENDING_NOTIFICATION_KEY = 'pgbuddy.pending.notification';
 const SUPPORTED_ROLES = new Set(['TENANT', 'PG_OWNER', 'SUPER_ADMIN']);
-const NOTICE_CHANNEL_ID = 'pgbuddy_notices_v1';
+const NOTICE_CHANNEL_ID = 'pgbuddy_notices_v3';
 const NOTIFICATION_FLOW_KEY = 'pgbuddy.notification-flow-complete:';
 const PERMISSION_ASKED_KEY = 'pgbuddy.push.permissionAsked:';
 
@@ -298,7 +299,6 @@ export const NativeNotificationProvider: React.FC<{ children: React.ReactNode }>
               title,
               body,
               channelId: NOTICE_CHANNEL_ID,
-              sound: 'pgbuddy_notice',
               extra: { appNotificationId: notificationId },
             }],
           }).catch(() => console.warn('Foreground notice could not be displayed on Android.'));
@@ -557,6 +557,7 @@ export const NativeNotificationProvider: React.FC<{ children: React.ReactNode }>
       await addHandle(PushNotifications.addListener('pushNotificationReceived', (event) => {
         if (disposed) return;
         const data = event.data as Record<string, unknown> | undefined;
+        if (nativeAndroid) reportNoticeFcmDiagnostic(data, 'received');
         nativeHandlers.current.refreshNotifications();
         if (data?.category === 'NOTICE' || data?.eventType === 'OWNER_NOTICE') {
           const id = notificationIdFrom(data.appNotificationId);
@@ -566,6 +567,7 @@ export const NativeNotificationProvider: React.FC<{ children: React.ReactNode }>
       await addHandle(PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
         if (disposed) return;
         const data = event.notification.data as Record<string, unknown> | undefined;
+        if (nativeAndroid) reportNoticeFcmDiagnostic(data, 'opened');
         const id = notificationIdFrom(data?.appNotificationId);
         if (id) nativeHandlers.current.handleNotificationAction(id);
       }));
@@ -575,17 +577,6 @@ export const NativeNotificationProvider: React.FC<{ children: React.ReactNode }>
         if (id) nativeHandlers.current.handleNotificationAction(id);
       }));
       try {
-        const noticeChannel = {
-          id: NOTICE_CHANNEL_ID,
-          name: 'PG Notices',
-          description: 'Important notices from your PG',
-          importance: 5 as const,
-          vibration: true,
-          sound: 'pgbuddy_notice',
-          visibility: 0 as const,
-        };
-        await PushNotifications.createChannel(noticeChannel);
-        await LocalNotifications.createChannel(noticeChannel);
         await PushNotifications.createChannel({
           id: 'pgbuddy_transactional_v1',
           name: 'PG Buddy Notifications',

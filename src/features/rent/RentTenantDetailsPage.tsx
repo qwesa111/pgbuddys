@@ -11,15 +11,17 @@ import { formatINR } from '../../utils/formatters';
 import { CurrentRentDisplay } from '../../components/ui/CurrentRentDisplay';
 import {
   InvoiceHistoryRow, PaymentHistoryV2Row, RentCardV2, TenantDetails,
+  applyRentalModificationCredit,
   generateEligibleInvoices,
   rentTenantDetails, rentTenantInvoiceHistory, tenantPaymentHistoryV2,
 } from './rentApi';
 import { BillingCommencementDialog, CollectDialog } from './RentManagementPage';
 import { PaymentCorrectionDialog, PaymentDetailsDialog } from './PaymentHistoryDialogs';
-import { StayTypeConversionDialog } from './StayTypeConversion';
 import { collectionCountdown } from './conversionDates';
 import { TenantAvatar } from './TenantAvatar';
 import { useFinanceActionPage } from './useFinanceActionPage';
+import { OwnerTenantActionSheet, TenantActionPreview } from '../onboarding/OwnerTenantActionSheet';
+import type { Terms } from '../onboarding/onboardingApi';
 
 type Tab = 'overview' | 'history' | 'stay';
 type RentTenantDetailsPageProps = {
@@ -127,7 +129,7 @@ export function RentTenantDetailsPage({
   const [error, setError] = useState('');
   const [collect, setCollect] = useState<RentCardV2 | null>(null);
   const [billingStart, setBillingStart] = useState<RentCardV2 | null>(null);
-  const [conversionOpen, setConversionOpen] = useState(false);
+  const [rentalAction, setRentalAction] = useState<TenantActionPreview | null>(null);
   const [notice, setNotice] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [success, setSuccess] = useState<{ paymentId: string; receiptNumber: string; amount: number; remainingBalance: number } | null>(null);
@@ -300,6 +302,11 @@ export function RentTenantDetailsPage({
         latest = await rentTenantDetails(propertyId, stayId, periodRange.start, periodRange.end);
         setDetails(latest);
         setRefresh((value) => value + 1);
+        if (latest.card.invoice_id) {
+          await applyRentalModificationCredit(stayId, latest.card.invoice_id);
+          latest = await rentTenantDetails(propertyId, stayId, periodRange.start, periodRange.end);
+          setDetails(latest);
+        }
         onFinancialChange?.();
       }
       if (latest.card.unpaid_invoice_ids.length && latest.card.total_outstanding > 0) {
@@ -499,7 +506,26 @@ export function RentTenantDetailsPage({
                   {card.payment_state === 'PAID' && card.unpaid_invoice_ids.length === 0 && card.total_outstanding <= 0
                     ? <button type="button" disabled className="rent-details-paid-button">Paid{card.next_billing_date ? ` · Next billing ${detailDate(card.next_billing_date)}` : ''}</button>
                     : <button type="button" onClick={() => void openCollect()} className="rent-details-primary">Collect Rent</button>}
-                  {stay.status === 'ACTIVE' && <button type="button" onClick={() => setConversionOpen(true)} className="rent-details-primary">Change Stay Type</button>}
+                  {stay.status === 'ACTIVE' && <button type="button" onClick={() => {
+                    const terms: Terms = {
+                      bedId: card.bed_id || '', bedLabel: card.bed_label || card.bed_code || 'Not available',
+                      roomId: card.room_id || '', roomNumber: card.room_number || 'Not available',
+                      floorId: card.floor_id || '', floorName: card.floor_name || 'Not available',
+                      sharingId: card.sharing_type_id || '', sharingName: card.sharing_type_name || 'Not available',
+                      joiningDate: card.joining_date, stayType: card.stay_type,
+                      baseRent: String(card.base_rent), agreedRent: String(card.agreed_rent),
+                      discount: String(card.discount), discountPercent: card.base_rent > 0 ? String(Math.round(card.discount / card.base_rent * 10000) / 100) : '0',
+                      deposit: card.security_deposit == null ? null : String(card.security_deposit),
+                      totalRent: String(card.agreed_rent), plannedCheckout: card.planned_checkout,
+                      pricingSource: card.pricing_source,
+                    };
+                    setRentalAction({
+                      action: 'rent', stayId: card.stay_id, propertyId: card.property_id,
+                      name: card.tenant_name,
+                      property: String(details.property.property_name || details.property.name || 'Property unavailable'),
+                      terms,
+                    });
+                  }} className="rent-details-primary">Edit Rent & Stay Type</button>}
                 </div>
               )}
 
@@ -636,15 +662,15 @@ export function RentTenantDetailsPage({
         setRefresh((value) => value + 1);
         onFinancialChange?.();
       }} />}
-      {conversionOpen && stayId && <StayTypeConversionDialog
-        propertyId={propertyId || details?.card.property_id || ''}
-        stayId={stayId}
-        onClose={() => setConversionOpen(false)}
-        onCreated={(requestId) => {
-          setConversionOpen(false);
-          navigate(`/owner/stay-conversions/${requestId}`);
+      <OwnerTenantActionSheet
+        preview={rentalAction}
+        onClose={() => setRentalAction(null)}
+        onSuccess={(message) => {
+          setNotice(message);
+          setRefresh((value) => value + 1);
+          onFinancialChange?.();
         }}
-      />}
+      />
       {paymentDetails && <PaymentDetailsDialog
         payment={paymentDetails.payment}
         paymentId={paymentDetails.paymentId}

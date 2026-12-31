@@ -482,12 +482,29 @@ export interface PaymentCorrectionPreview {
   previousTotalOutstanding: number;
   updatedTotalOutstanding: number;
   availableAfterCorrection: number;
+  replacementAllocationsTotal: number;
+  correctedAmountUnallocated: number;
+  previousAuthorizedCredit: number;
+  updatedAuthorizedCredit: number;
+  separatelyValidatedPreexistingUnallocated: number;
+  previewFingerprint: string;
   previousAllocations: Array<{
     invoiceId: string;
     invoiceNumber: string;
     periodStart: string;
     periodEnd: string;
     amount: number;
+  }>;
+  invoiceChanges: Array<{
+    invoiceId: string;
+    invoiceNumber: string;
+    periodStart: string;
+    periodEnd: string;
+    previousAllocation: number;
+    updatedAllocation: number;
+    previousOutstanding: number;
+    updatedOutstanding: number;
+    outstandingChange: number;
   }>;
   allocations: Array<{
     invoiceId: string;
@@ -612,6 +629,99 @@ export const rentTenantDetails = (
     p_period_start: periodStart || null,
     p_period_end: periodEnd || null,
   });
+
+export interface UnifiedRentalModificationPreview {
+  stayId: string;
+  propertyId: string;
+  sourceStayType: StayType;
+  targetStayType: StayType;
+  effectiveDate: string;
+  currentStay: Record<string, unknown>;
+  proposedStay: StayConversionTerms & Record<string, unknown>;
+  settlement?: Record<string, unknown> & {
+    existingAggregateOutstanding?: number;
+    originalCurrentInvoiceOutstanding?: number;
+    historicalOutstanding?: number;
+    otherUnchangedInvoiceOutstanding?: number;
+    revisedCurrentOutstanding?: number;
+    totalOutstanding?: number;
+    existingAvailableCredit?: number;
+    releasedExcessAllocation?: number;
+    creditAppliedToNewInvoice?: number;
+    remainingCredit?: number;
+    newInvoiceOutstanding?: number;
+  };
+  previewFingerprint?: string;
+  requiresTenantApproval?: boolean;
+  [key: string]: unknown;
+}
+
+export const previewUnifiedRentalModification = (
+  stayId: string,
+  targetStayType: StayType,
+  agreedRent: number,
+  options: {
+    effectiveDate?: string | null;
+    dailyStayDays?: number;
+    dailyDeadlinePolicy?: string | null;
+    dailyDeadlineDate?: string | null;
+    graceDays?: number | null;
+    collectionDay?: number | null;
+    ownerNotes?: string | null;
+  } = {},
+) => rentRpc<UnifiedRentalModificationPreview>('owner_preview_rental_modification_v1', {
+  p_stay_id: stayId,
+  p_target_stay_type: targetStayType,
+  p_agreed_rent: agreedRent,
+  p_effective_date: options.effectiveDate || null,
+  p_daily_stay_days: options.dailyStayDays ?? 1,
+  p_daily_deadline_policy: options.dailyDeadlinePolicy || null,
+  p_daily_deadline_date: options.dailyDeadlineDate || null,
+  p_grace_days: options.graceDays ?? null,
+  p_collection_day: options.collectionDay ?? null,
+  p_owner_notes: options.ownerNotes || null,
+});
+
+export const requestUnifiedRentalModification = (input: {
+  stayId: string;
+  targetStayType: StayType;
+  agreedRent: number;
+  effectiveDate: string;
+  dailyStayDays: number;
+  dailyDeadlinePolicy: string | null;
+  dailyDeadlineDate: string | null;
+  ownerNotes: string;
+  idempotencyKey: string;
+  graceDays: number | null;
+  collectionDay: number | null;
+}) => rentRpc<{ requestId: string; status: string; requestVersion: number; idempotent: boolean }>(
+  'owner_request_rental_modification_v1',
+  {
+    p_stay_id: input.stayId,
+    p_target_stay_type: input.targetStayType,
+    p_agreed_rent: input.agreedRent,
+    p_effective_date: input.effectiveDate,
+    p_daily_stay_days: input.dailyStayDays,
+    p_daily_deadline_policy: input.dailyDeadlinePolicy,
+    p_daily_deadline_date: input.dailyDeadlineDate,
+    p_owner_notes: input.ownerNotes,
+    p_idempotency_key: input.idempotencyKey,
+    p_grace_days: input.graceDays,
+    p_collection_day: input.collectionDay,
+  },
+);
+
+export const applyRentalModificationCredit = (
+  stayId: string,
+  destinationInvoiceId: string,
+) => rentRpc<{
+  applied: number;
+  remainingCredit: number;
+  invoiceOutstanding: number;
+}>('owner_apply_rental_modification_credit_v1', {
+  p_stay_id: stayId,
+  p_destination_invoice_id: destinationInvoiceId,
+});
 
 export async function configuredStayConversionRent(
   propertyId: string,
@@ -939,6 +1049,7 @@ export const correctPayment = (input: {
   explanation: string;
   idempotencyKey: string;
   replacementPaymentIdempotencyKey: string;
+  previewFingerprint: string;
 }) => rentRpc<{
   correctionId: string;
   previousPaymentId: string;
@@ -950,6 +1061,8 @@ export const correctPayment = (input: {
   updatedAffectedInvoiceOutstanding: number;
   previousTotalOutstanding: number;
   updatedTotalOutstanding: number;
+  previousAuthorizedCredit: number;
+  updatedAuthorizedCredit: number;
 }>('rent_payment_correct_v1', {
   p_payment_id: input.payment.id,
   p_expected_amount: input.payment.amount,
@@ -969,6 +1082,7 @@ export const correctPayment = (input: {
   p_explanation: input.explanation || null,
   p_correction_idempotency_key: input.idempotencyKey,
   p_replacement_payment_idempotency_key: input.replacementPaymentIdempotencyKey,
+  p_expected_preview_fingerprint: input.previewFingerprint,
 });
 
 export const paymentCorrectionHistory = (paymentId: string) =>

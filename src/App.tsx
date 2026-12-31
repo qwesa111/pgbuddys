@@ -7,7 +7,13 @@ import { AuthProvider } from './auth/AuthContext';
 import { RequireRole } from './auth/RequireRole';
 import { LocationProvider } from './context/LocationContext';
 import { NativeNotificationProvider } from './features/notifications/NativeNotificationProvider';
+import { NotificationSoundDiagnostics } from './features/notifications/NotificationSoundDiagnostics';
 
+const TenantParcelsPage = lazy(() => import('./features/parcels-visitors/ParcelsVisitorsPage').then(m => ({ default: m.TenantParcelsPage })));
+const TenantVisitorsPage = lazy(() => import('./features/parcels-visitors/ParcelsVisitorsPage').then(m => ({ default: m.TenantVisitorsPage })));
+const OwnerParcelsPage = lazy(() => import('./features/parcels-visitors/ParcelsVisitorsPage').then(m => ({ default: m.OwnerParcelsPage })));
+const OwnerVisitorsPage = lazy(() => import('./features/parcels-visitors/ParcelsVisitorsPage').then(m => ({ default: m.OwnerVisitorsPage })));
+const VisitorPassPresentation = lazy(() => import('./features/parcels-visitors/VisitorPass').then(m => ({ default: m.VisitorPassPresentation })));
 const LazyPGFinderProvider = lazy(() => import('./context/PGFinderContext').then((module) => ({ default: module.PGFinderProvider })));
 const TenantLayout = lazy(() => import('./layouts/TenantLayout').then((module) => ({ default: module.TenantLayout })));
 const DashboardShell = lazy(() => import('./layouts/DashboardShell').then((module) => ({ default: module.DashboardShell })));
@@ -51,7 +57,6 @@ const OwnerProfilePage = lazy(() => import('./pages/owner/OwnerProfilePage').the
 const OwnerTenantManagementPage = lazy(() => import('./features/onboarding/OwnerTenantManagement').then((module) => ({ default: module.OwnerTenantManagementPage })));
 const OwnerTenantDetailPage = lazy(() => import('./features/onboarding/OwnerTenantManagement').then((module) => ({ default: module.OwnerTenantDetailPage })));
 const TrackingAnalyticsPage = lazy(() => import('./pages/owner/TrackingAnalyticsPage').then((module) => ({ default: module.TrackingAnalyticsPage })));
-const TenantVisitorPassPage = lazy(() => import('./pages/tenant/TenantVisitorPassPage').then((module) => ({ default: module.TenantVisitorPassPage })));
 const OwnerVisitorManagementPage = lazy(() => import('./pages/owner/OwnerVisitorManagementPage').then((module) => ({ default: module.OwnerVisitorManagementPage })));
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage').then((module) => ({ default: module.AdminDashboardPage })));
 const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage').then((module) => ({ default: module.AdminUsersPage })));
@@ -99,6 +104,7 @@ export default function App() {
           <LocationProvider>
           <HashRouter>
           <TenantNavigationTracker/>
+          <NotificationSoundDiagnostics />
           <Suspense fallback={<div role="status" className="min-h-40 p-6 text-sm text-[#64748B]">Loading page…</div>}>
           <Routes>
             {/* Public Routes */}
@@ -110,6 +116,7 @@ export default function App() {
             <Route path="/join/:propertyId" element={<LazyPGFinderProvider><JoinPropertyPage /></LazyPGFinderProvider>} />
             <Route path="/join-pg/:token" element={<PropertyQrLandingPage />} />
             <Route path="/visitor-request/:requestId" element={<VisitorRequestPage />} />
+            <Route path="/visitor-pass-present/:credential" element={<VisitorPassPresentation />} />
 
             {/* Tenant Dashboard */}
             <Route path="/tenant" element={<RequireRole role="TENANT"><LazyPGFinderProvider><TenantLayout /></LazyPGFinderProvider></RequireRole>}>
@@ -125,7 +132,11 @@ export default function App() {
               <Route path="rent" element={<TenantRentPage />} />
               <Route path="complaints" element={<TenantComplaintsPage />} />
               <Route path="notices" element={<TenantNoticeStream />} />
-              <Route path="parcels" element={<TenantNoticeStream parcels />} />
+              <Route path="parcels" element={<TenantParcelsPage />} />
+              <Route path="parcels/:recordId" element={<TenantParcelsPage />} />
+              <Route path="visitors" element={<TenantVisitorsPage />} />
+              <Route path="visitors/:recordId" element={<TenantVisitorsPage />} />
+              <Route path="visitors/:recordId/pass" element={<TenantVisitorsPage />} />
               <Route path="documents" element={<TenantDocumentsRoute />} />
               <Route path="pg-rules" element={<TenantRulesPage />} />
               <Route path="expenses" element={<TenantExpensesPage />} />
@@ -150,7 +161,7 @@ export default function App() {
               <Route path="maintenance" element={<Navigate to="/tenant/complaints?category=Room%20Maintenance" replace />} />
               <Route path="referrals" element={<ReferralPage role="TENANT" />} />
               <Route path="more" element={<MorePage role="TENANT" />} />
-              <Route path="visitor-pass" element={<TenantVisitorPassPage />} />
+              <Route path="visitor-pass" element={<TenantVisitorsPage />} />
             </Route>
 
             {/* PG Owner Dashboard */}
@@ -196,6 +207,10 @@ export default function App() {
               <Route path="local" element={<LocalServicesPage />} />
               <Route path="more" element={<OwnerMoreRoute />} />
               <Route path="visitor-management" element={<OwnerVisitorManagementPage />} />
+              <Route path="parcels" element={<OwnerParcelsPage />} />
+              <Route path="parcels/:recordId" element={<OwnerParcelsPage />} />
+              <Route path="visitors" element={<OwnerVisitorsPage />} />
+              <Route path="visitors/:recordId" element={<OwnerVisitorsPage />} />
             </Route>
 
             {/* Super Admin Dashboard */}
