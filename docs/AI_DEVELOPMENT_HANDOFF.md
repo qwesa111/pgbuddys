@@ -1,5 +1,9 @@
 # PG Buddy AI development handoff
 
+## Current production URL (supersedes older deployment notes below)
+
+The canonical frontend origin is `https://pgbuddy.vkishnu141.workers.dev`. Configure `VITE_APP_URL` and the Supabase Edge Function `APP_BASE_URL` to this origin. Keep `https://pgbuddys.vercel.app` temporarily in `PROPERTY_APP_ORIGINS`, Supabase Auth redirect URLs, and relevant R2 CORS rules while the old deployment redirects to Cloudflare; preserve all existing local and Capacitor origins. Update Supabase Auth's Site URL to the Cloudflare origin. No database URL migration is required: generated property QR URLs are persisted and must retain their current tokens and destinations until the old-host redirect is in place.
+
 ## Phase 4 targeted corrections — consolidated into M27 and M28
 
 The three requested corrections are consolidated directly into M27 (`20261224000000_tenant_onboarding_and_allocation.sql`) and M28 (`20261225000000_tenant_private_media.sql`). No separate M29 migration exists. No M1–M26 objects are modified. The user-confirmed hosted baseline is M1–M26 manually applied, 32 public tables, 32 RLS-enabled tables, 7 Edge Functions and 2 R2 buckets. Migration ledger reconciliation remains pending.

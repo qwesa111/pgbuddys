@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { normalizePublicAppUrl, publicAppUrl, PUBLIC_APP_URL } from '../src/lib/appUrl';
 
-const canonicalAppUrl = 'https://pgbuddys.vercel.app';
+const canonicalAppUrl = 'https://pgbuddy.vkishnu141.workers.dev';
 
 assert.equal(PUBLIC_APP_URL, canonicalAppUrl);
 assert.equal(normalizePublicAppUrl(`${canonicalAppUrl}///`), canonicalAppUrl);

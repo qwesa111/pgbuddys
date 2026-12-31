@@ -8,7 +8,7 @@ const metadata = {
   propertyName: 'PG',
   status: 'READY',
   imageUrl: 'https://images.example/qr.png',
-  onboardingUrl: 'https://pgbuddys.vercel.app/#/join-pg/0123456789abcdef0123456789abcdef',
+  onboardingUrl: 'https://pgbuddy.vkishnu141.workers.dev/#/join-pg/0123456789abcdef0123456789abcdef',
   generatedAt: '2026-12-28T10:00:00.000Z',
   onboardingEligible: true,
 } satisfies PropertyQrMetadata;
