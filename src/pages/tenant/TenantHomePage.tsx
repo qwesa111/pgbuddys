@@ -198,13 +198,28 @@ export function TenantHomePage() {
   const [enteredAt] = useState(() => performance.now());
   const [failedPropertyPhoto, setFailedPropertyPhoto] = useState('');
   const { t } = useTenantLanguage();
-  const { user, profile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [customize, setCustomize] = useState(params.get('customize') === '1');
   const [failedProfilePhoto, setFailedProfilePhoto] = useState('');
   const [selectedActions, setSelectedActions] = useState<string[]>([]);
   const [preferenceError, setPreferenceError] = useState('');
+
+  useEffect(() => {
+    const refreshVisibleProfile = () => {
+      if (document.visibilityState === 'visible') void refreshProfile();
+    };
+    void refreshProfile();
+    window.addEventListener('focus', refreshVisibleProfile);
+    document.addEventListener('visibilitychange', refreshVisibleProfile);
+    window.addEventListener('tenant-allocation-updated', refreshVisibleProfile);
+    return () => {
+      window.removeEventListener('focus', refreshVisibleProfile);
+      document.removeEventListener('visibilitychange', refreshVisibleProfile);
+      window.removeEventListener('tenant-allocation-updated', refreshVisibleProfile);
+    };
+  }, [refreshProfile]);
 
   const preferenceKey = `pgfinder-mobile-tenant-${user?.id || 'guest'}`;
   useEffect(() => {
@@ -285,9 +300,12 @@ export function TenantHomePage() {
   const displayName = profile?.full_name?.trim()
     || (typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name.trim() : '')
     || 'Tenant';
-  const verifiedPhotoId = onboardingResource.data?.media.find(
-    (item) => item.category === 'PHOTO' && item.status === 'VERIFIED',
-  )?.id || null;
+  const verifiedPhotoId = onboardingResource.data?.status === 'APPROVED'
+    ? onboardingResource.data.media.find(
+      (item) => item.category === 'PHOTO' && item.status === 'VERIFIED',
+    )?.id || null
+    : null;
+  const profilePhotoId = profile?.avatar_media_id || verifiedPhotoId;
   const profilePhotoUrl = profile?.avatar_url?.startsWith('https://') ? profile.avatar_url : '';
   const currentTerms = onboardingResource.data?.stay?.terms;
   const property = propertyResource.data;
@@ -417,8 +435,8 @@ export function TenantHomePage() {
       <header className="tenant-home-header">
         <TenantHomeHeaderTop />
         <div className="tenant-home-profile-row">
-          {verifiedPhotoId
-            ? <TenantAvatar mediaId={verifiedPhotoId} name={displayName} size={48} />
+          {profilePhotoId
+            ? <TenantAvatar mediaId={profilePhotoId} name={displayName} size={48} />
             : profilePhotoUrl && failedProfilePhoto !== profilePhotoUrl
               ? <span className="tenant-home-profile-photo"><img src={profilePhotoUrl} alt="" onError={() => setFailedProfilePhoto(profilePhotoUrl)} /></span>
               : <TenantAvatar mediaId={null} name={displayName} size={48} />}

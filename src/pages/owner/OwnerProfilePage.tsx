@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FC, FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -32,6 +32,18 @@ import { HomeEntranceContext, HomeSection, HomeText } from '../tenant/tenantHome
 import '../tenant/tenantHome.css';
 import './ownerProfile.css';
 import { OwnerNotificationSettings } from './OwnerProfileSettings';
+import { supabase } from '../../lib/supabase';
+import { TenantPhotoCompressorModal } from '../../features/onboarding/TenantPhotoCompressorModal';
+import {
+  ensureOwnerIdentityRevision,
+  getOwnerIdentity,
+  readOwnerIdentityMedia,
+  reuseOwnerIdentityMedia,
+  submitOwnerIdentity,
+  uploadOwnerIdentityMedia,
+  type OwnerIdentityState,
+} from '../../features/onboarding/ownerIdentityApi';
+import { OwnerIdentityAvatar } from '../../features/onboarding/OwnerIdentityAvatar';
 
 type ProfilePanel = 'personal' | 'subscription' | 'theme' | 'language' | 'notifications' | 'password' | 'privacy' | 'referrals' | 'support' | null;
 type ProfileLanguage = NonNullable<UserAccount['languagePreference']>;
@@ -85,14 +97,34 @@ export const OwnerProfilePage: FC = () => {
   const [ticketCategory, setTicketCategory] = useState<SupportTicket['category']>('Property Verification');
   const [ticketSubject, setTicketSubject] = useState('');
   const [ticketDescription, setTicketDescription] = useState('');
-  const [failedAvatar, setFailedAvatar] = useState('');
-  const [loadedAvatar, setLoadedAvatar] = useState('');
+  const [identity, setIdentity] = useState<OwnerIdentityState>({
+    verification: null,
+    effectiveApprovedVerification: null,
+    effectiveApprovedMedia: [],
+    media: [],
+  });
+  const [identityBusy, setIdentityBusy] = useState(false);
+  const [identityCompressorOpen, setIdentityCompressorOpen] = useState(false);
+  const [identityCompressorPurpose, setIdentityCompressorPurpose] = useState<'photo' | 'document'>('photo');
+  const [identityCompressorMode, setIdentityCompressorMode] = useState<'upload' | 'camera'>('upload');
+  const [identityReplacementId, setIdentityReplacementId] = useState<string | null>(null);
+  const [replacePhotoOpen, setReplacePhotoOpen] = useState(false);
+  const [identityDocumentType, setIdentityDocumentType] = useState('OTHER');
+  const [identityDocumentDescription, setIdentityDocumentDescription] = useState('Government ID');
+  const identityPdfInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void getOwnerIdentity().then((next) => {
+      setIdentity(next);
+      window.dispatchEvent(new CustomEvent('owner-identity-updated'));
+    }).catch(() => undefined);
+  }, [isAuthenticated]);
 
   const ownerName = isAuthenticated
     ? auth.profile?.full_name?.trim() || ''
     : currentUser?.name?.trim() || '';
   const ownerEmail = isAuthenticated ? auth.user?.email || '' : currentUser?.email || '';
-  const avatarUrl = isAuthenticated ? auth.profile?.avatar_url || '' : '';
   const initials = ownerName
     .split(/\s+/)
     .filter(Boolean)
@@ -113,6 +145,193 @@ export const OwnerProfilePage: FC = () => {
     [currentUser, isAuthenticated, ownerSubscriptions],
   );
   const profileLoading = auth.loading || auth.profileLoading;
+
+  const effectiveIdentityStatus = identity.effectiveApprovedVerification?.status ?? 'INCOMPLETE';
+  const identityStatus = identity.verification?.status ?? effectiveIdentityStatus;
+  const verifiedPhotoCount = identity.media.filter((item) => item.category === 'PHOTO'
+    && item.upload_status === 'VERIFIED'
+    && item.removed_at == null).length;
+  const verifiedDocumentCount = identity.media.filter((item) => item.category === 'DOCUMENT'
+    && item.upload_status === 'VERIFIED'
+    && item.removed_at == null).length;
+  const effectivePhotoCount = identity.effectiveApprovedMedia.filter((item) => item.category === 'PHOTO' && item.upload_status === 'VERIFIED').length;
+  const effectiveDocumentCount = identity.effectiveApprovedMedia.filter((item) => item.category === 'DOCUMENT' && item.upload_status === 'VERIFIED').length;
+  const displayPhotoCount = effectiveIdentityStatus === 'APPROVED' ? effectivePhotoCount : verifiedPhotoCount;
+  const displayDocumentCount = effectiveIdentityStatus === 'APPROVED' ? effectiveDocumentCount : verifiedDocumentCount;
+  const personalComplete = Boolean(auth.profile?.full_name?.trim() && auth.profile.mobile_number?.trim());
+  const identityCompletion = (personalComplete ? 33 : 0)
+    + (displayPhotoCount ? 34 : 0)
+    + (displayDocumentCount ? 33 : 0);
+  const completedStepCount = Number(personalComplete) + Number(Boolean(displayPhotoCount)) + Number(Boolean(displayDocumentCount));
+  const identityPhoto = identity.effectiveApprovedMedia.find((item) => item.category === 'PHOTO'
+    && item.upload_status === 'VERIFIED'
+    && item.removed_at == null)
+    ?? identity.media.find((item) => item.category === 'PHOTO'
+      && item.upload_status === 'VERIFIED'
+      && item.removed_at == null);
+  const incompleteIdentityPhoto = identity.media.find((item) => item.category === 'PHOTO'
+    && item.upload_status !== 'VERIFIED' && item.upload_status !== 'REMOVED' && item.removed_at === null);
+  const identityDocuments = identity.media.filter((item) => item.category === 'DOCUMENT'
+    && item.upload_status === 'VERIFIED'
+    && item.removed_at == null);
+  const [identityPhotoUrl, setIdentityPhotoUrl] = useState('');
+  const [identityDocumentUrls, setIdentityDocumentUrls] = useState<Record<string, string>>({});
+  const [identityMediaRefreshKey, setIdentityMediaRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (!identityPhoto?.id) {
+      setIdentityPhotoUrl('');
+      return;
+    }
+    let active = true;
+    void readOwnerIdentityMedia(identityPhoto.id).then((result) => {
+      if (active) setIdentityPhotoUrl(result.url);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [identityPhoto?.id, identityMediaRefreshKey]);
+
+  useEffect(() => {
+    let active = true;
+    const pending = identityDocuments.filter((item) => !identityDocumentUrls[item.id]);
+    if (!pending.length) return;
+    void Promise.all(pending.map(async (item) => {
+      try {
+        const result = await readOwnerIdentityMedia(item.id);
+        return [item.id, result.url] as const;
+      } catch {
+        return [item.id, ''] as const;
+      }
+    })).then((entries) => {
+      if (!active) return;
+      setIdentityDocumentUrls((current) => ({ ...current, ...Object.fromEntries(entries.filter(([, url]) => url)) }));
+    });
+    return () => { active = false; };
+  }, [identityDocuments, identityMediaRefreshKey]);
+
+  const submitIdentity = async () => {
+    setIdentityBusy(true);
+    setBanner('');
+    try {
+      const verification = await submitOwnerIdentity();
+      setIdentity((current) => ({ ...current, verification }));
+      setBanner('Your verification request has been submitted successfully. Our team will review your documents.');
+    } catch (error) {
+      setPanelError(error instanceof Error ? error.message : 'Verification could not be submitted.');
+    } finally {
+      setIdentityBusy(false);
+    }
+  };
+
+  const openIdentityCompressor = (purpose: 'photo' | 'document', mode: 'upload' | 'camera') => {
+    setIdentityCompressorPurpose(purpose);
+    setIdentityCompressorMode(mode);
+    setIdentityReplacementId(purpose === 'photo'
+      ? identityPhoto?.id ?? identity.effectiveApprovedMedia.find((item) => item.category === 'PHOTO')?.id ?? null
+      : null);
+    setReplacePhotoOpen(false);
+    setIdentityCompressorOpen(true);
+  };
+
+  const openReplacePhoto = () => setReplacePhotoOpen(true);
+
+  const receiveIdentityPhoto = async (file: File, source: 'CAMERA' | 'UPLOAD') => {
+    setIdentityCompressorOpen(false);
+    setIdentityBusy(true);
+    setPanelError('');
+    try {
+      const verificationId = await ensureOwnerIdentityRevision();
+      await uploadOwnerIdentityMedia({
+        verificationId,
+        category: identityCompressorPurpose === 'photo' ? 'PHOTO' : 'DOCUMENT',
+        documentType: identityCompressorPurpose === 'document' ? identityDocumentType : undefined,
+        documentDescription: identityCompressorPurpose === 'document' && identityDocumentType === 'OTHER'
+          ? identityDocumentDescription.trim()
+          : undefined,
+        captureSource: source,
+        file,
+        replacesMediaId: identityReplacementId ?? undefined,
+      });
+      const refreshed = await getOwnerIdentity();
+      setIdentity(refreshed);
+      window.dispatchEvent(new CustomEvent('owner-identity-updated'));
+      setIdentityPhotoUrl('');
+      setIdentityDocumentUrls({});
+      setIdentityMediaRefreshKey((value) => value + 1);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('An owner photograph already exists')) {
+        setIdentity(await getOwnerIdentity());
+        window.dispatchEvent(new CustomEvent('owner-identity-updated'));
+      }
+      setPanelError(error instanceof Error ? error.message : 'Identity photograph could not be uploaded.');
+    } finally {
+      setIdentityBusy(false);
+    }
+  };
+
+  const receiveIdentityPdf = async (file: File) => {
+    setIdentityBusy(true);
+    setPanelError('');
+    try {
+      const verificationId = await ensureOwnerIdentityRevision();
+      await uploadOwnerIdentityMedia({
+        verificationId,
+        category: 'DOCUMENT',
+        documentType: identityDocumentType,
+        documentDescription: identityDocumentType === 'OTHER' ? identityDocumentDescription.trim() : undefined,
+        captureSource: 'UPLOAD',
+        file,
+        replacesMediaId: identityReplacementId ?? undefined,
+      });
+      setIdentity(await getOwnerIdentity());
+      setIdentityDocumentUrls({});
+      setIdentityMediaRefreshKey((value) => value + 1);
+    } catch (error) {
+      setPanelError(error instanceof Error ? error.message : 'Government ID PDF could not be uploaded.');
+    } finally {
+      setIdentityBusy(false);
+    }
+  };
+
+  const removeIdentityMedia = async (mediaId: string) => {
+    setIdentityBusy(true);
+    try {
+      const { error } = await supabase.rpc('owner_identity_media_remove_v1', { p_media_id: mediaId });
+      if (error) throw error;
+      const session = (await supabase.auth.getSession()).data.session;
+      await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/owner-identity-media`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session?.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'remove', mediaId }),
+      });
+      setIdentity(await getOwnerIdentity());
+      setIdentityMediaRefreshKey((value) => value + 1);
+    } catch (error) {
+      setPanelError(error instanceof Error ? error.message : 'Identity media could not be removed.');
+    } finally {
+      setIdentityBusy(false);
+    }
+  };
+
+  const secureViewIdentityMedia = async (mediaId: string) => {
+    const result = await readOwnerIdentityMedia(mediaId);
+    window.open(result.url, '_blank', 'noopener,noreferrer');
+  };
+
+  const reuseIdentityMedia = async (mediaId: string) => {
+    setIdentityBusy(true);
+    setPanelError('');
+    try {
+      await reuseOwnerIdentityMedia(mediaId);
+      setIdentity(await getOwnerIdentity());
+    } catch (error) {
+      setPanelError(error instanceof Error ? error.message : 'Identity media could not be reused.');
+    } finally {
+      setIdentityBusy(false);
+    }
+  };
 
   const openPanel = (nextPanel: ProfilePanel) => {
     setPanelError('');
@@ -307,24 +526,15 @@ export const OwnerProfilePage: FC = () => {
 
         <HomeSection className="op-identity-section" delay={60}>
           <div className="op-identity-card">
-            <div className="op-avatar" role="img" aria-label={ownerName ? `${ownerName} profile photo` : 'Owner profile'}>
-              {profileLoading ? (
-                <Skeleton className="op-avatar-skeleton" />
-              ) : avatarUrl && failedAvatar !== avatarUrl ? (
-                <>
-                  {loadedAvatar !== avatarUrl && <Skeleton className="op-avatar-skeleton" />}
-                  <img
-                    className={loadedAvatar === avatarUrl ? 'is-loaded' : ''}
-                    src={avatarUrl}
-                    alt=""
-                    onLoad={() => setLoadedAvatar(avatarUrl)}
-                    onError={() => setFailedAvatar(avatarUrl)}
-                  />
-                </>
-              ) : (
-                <span>{initials || 'PG'}</span>
-              )}
-            </div>
+            <button type="button" className="op-avatar" aria-label="Open identity verification"
+              onClick={() => document.getElementById('owner-identity-verification')?.scrollIntoView({ behavior: 'smooth' })}>
+              <OwnerIdentityAvatar
+                name={ownerName}
+                size={58}
+                mediaId={identity.effectiveApprovedMedia.find((item) => item.category === 'PHOTO')?.id ?? null}
+                verified={effectiveIdentityStatus === 'APPROVED'}
+              />
+            </button>
             <div className="op-identity-copy">
               {profileLoading ? (
                 <>
@@ -339,7 +549,9 @@ export const OwnerProfilePage: FC = () => {
                       ? 'PG Owner · Business details unavailable'
                       : `${currentUser?.businessName || 'Local demo account'} · PG Owner (demo)`}
                   </p>
-                  <span className="op-verification-unavailable">Verification status unavailable</span>
+                  <span className={effectiveIdentityStatus === 'APPROVED' ? 'op-verification-owner' : 'op-verification-unavailable'}>
+                    {effectiveIdentityStatus === 'APPROVED' ? 'Verified Owner' : 'Identity verification pending'}
+                  </span>
                 </>
               )}
               <Link to="/owner/reviews" className="op-rating-link" aria-label="View owner reviews">
@@ -455,6 +667,136 @@ export const OwnerProfilePage: FC = () => {
             ))}
           </div>
         </HomeSection>
+
+        {isAuthenticated && (
+          <HomeSection className="op-settings-section" delay={280}>
+            <div id="owner-identity-verification" />
+            <div className="op-section-heading"><HomeText>Identity Verification</HomeText></div>
+            <div className="op-identity-verification">
+              <div className={`op-verification-summary ${effectiveIdentityStatus === 'APPROVED' ? 'is-approved' : ''}`}>
+                <div>
+                  <p className="op-verification-title">{identityStatus === 'APPROVED' ? 'Verified' : identityStatus === 'PENDING' ? 'Under Review' : identityStatus === 'CORRECTION_REQUIRED' ? 'Correction Required' : identityStatus === 'REJECTED' ? 'Rejected' : 'Complete Your Profile'}</p>
+                  {effectiveIdentityStatus !== 'APPROVED' && <p className="op-verification-copy">{completedStepCount} of 3 steps completed</p>}
+                </div>
+                {effectiveIdentityStatus !== 'APPROVED' && (
+                  <div className="op-verification-ring" style={{ '--identity-progress': `${identityCompletion * 3.6}deg` } as CSSProperties}>
+                    <span>{identityCompletion}%</span>
+                  </div>
+                )}
+              </div>
+              {identity.verification?.review_reason && <p role="alert" className="mt-3 text-xs text-amber-700 dark:text-amber-300">{identity.verification.review_reason}</p>}
+              <div className="op-verification-steps">
+                <article className={`op-verification-step ${personalComplete ? 'is-complete' : ''}`}>
+                  <div className="op-verification-step-indicator">{personalComplete ? <ShieldCheck size={18} /> : <span />}</div>
+                  <div className="op-verification-step-copy"><strong>Personal Details</strong><span>{ownerName || 'Name unavailable'} · {ownerEmail || 'Email unavailable'} · {auth.profile?.mobile_number || 'Mobile unavailable'}</span></div>
+                  <span className="op-verification-step-status">{personalComplete ? 'Completed' : 'Incomplete'}</span>
+                </article>
+
+                <article className={`op-verification-step ${displayPhotoCount ? 'is-complete' : ''}`}>
+                  <div className="op-verification-step-indicator">{displayPhotoCount ? <ShieldCheck size={18} /> : <span />}</div>
+                  <div className="op-verification-step-copy"><strong>Owner Photograph</strong><span>Use a clear front-facing photograph of you.</span>
+                    {identityPhotoUrl && <img src={identityPhotoUrl} alt="Confirmed owner photograph" className="op-verification-thumbnail" />}
+                  </div>
+                  <span className="op-verification-step-status">{identityBusy ? 'Uploading' : displayPhotoCount ? 'Completed' : incompleteIdentityPhoto ? incompleteIdentityPhoto.upload_status : 'Incomplete'}</span>
+                  <div className="op-verification-actions">
+                    {displayPhotoCount ? (
+                      <>
+                        <button type="button" onClick={openReplacePhoto} disabled={identityBusy}>Replace Photo</button>
+                        {identityPhoto && <button type="button" onClick={() => void secureViewIdentityMedia(identityPhoto.id)}>Secure View</button>}
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" disabled={identityBusy} onClick={() => openIdentityCompressor('photo', 'camera')}>Live Camera</button>
+                        <button type="button" disabled={identityBusy} onClick={() => openIdentityCompressor('photo', 'upload')}>Upload Photo</button>
+                      </>
+                    )}
+                    {!displayPhotoCount && incompleteIdentityPhoto && (
+                      <button type="button" disabled={identityBusy} onClick={() => openIdentityCompressor('photo', 'upload')}>
+                        {incompleteIdentityPhoto.upload_status === 'FINALIZING' ? 'Retry Confirmation' : 'Retry Upload'}
+                      </button>
+                    )}
+                  </div>
+                </article>
+
+                <article className={`op-verification-step ${displayDocumentCount ? 'is-complete' : ''}`}>
+                  <div className="op-verification-step-indicator">{displayDocumentCount ? <ShieldCheck size={18} /> : <span />}</div>
+                  <div className="op-verification-step-copy"><strong>Government ID</strong><span>Upload a readable government identity document.</span>
+                    {identityDocuments.map((item) => (
+                      <div key={item.id} className="op-verification-document">
+                        <span>{item.document_type || 'Government ID'} · {item.filename}</span>
+                        {identityDocumentUrls[item.id] && <img src={identityDocumentUrls[item.id]} alt={item.filename} className="op-verification-document-preview" />}
+                      </div>
+                    ))}
+                  </div>
+                  <span className="op-verification-step-status">{identityBusy ? 'Uploading' : displayDocumentCount ? 'Completed' : 'Incomplete'}</span>
+                  <div className="op-verification-actions">
+                    <button type="button" disabled={identityBusy} onClick={() => openIdentityCompressor('document', 'camera')}>Live Camera</button>
+                    <button type="button" disabled={identityBusy} onClick={() => openIdentityCompressor('document', 'upload')}>Upload Image</button>
+                    <button type="button" disabled={identityBusy} onClick={() => identityPdfInput.current?.click()}>Upload PDF</button>
+                  </div>
+                </article>
+              </div>
+              <div className="mt-4">
+                {identityCompressorPurpose === 'document' && (
+                  <div className="w-full grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">Government ID type
+                      <select value={identityDocumentType} onChange={(event) => setIdentityDocumentType(event.target.value)}
+                        className="mt-1 h-10 w-full rounded-xl border px-3">
+                        <option value="AADHAAR">Aadhaar</option>
+                        <option value="PAN">PAN Card</option>
+                        <option value="DRIVING_LICENCE">Driving Licence</option>
+                        <option value="VOTER_ID">Voter ID</option>
+                        <option value="PASSPORT">Passport</option>
+                        <option value="OTHER">Other Government ID</option>
+                      </select>
+                    </label>
+                    {identityDocumentType === 'OTHER' && (
+                      <label className="text-xs font-semibold">Document description
+                        <input value={identityDocumentDescription} onChange={(event) => setIdentityDocumentDescription(event.target.value)}
+                          className="mt-1 h-10 w-full rounded-xl border px-3" />
+                      </label>
+                    )}
+                  </div>
+                )}
+                <input ref={identityPdfInput} type="file" accept="application/pdf" hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (file) void receiveIdentityPdf(file);
+                  }} />
+              </div>
+              <button type="button" disabled={identityBusy || identityStatus === 'PENDING' || identityStatus === 'APPROVED' || identityCompletion < 100}
+                onClick={() => void submitIdentity()}
+                className="mt-4 min-h-11 w-full rounded-xl bg-[#047857] px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-[#34D399] dark:text-[#0B1220]">
+                {identityBusy ? 'Submitting…' : identityStatus === 'PENDING' ? 'Verification Under Review' : identityStatus === 'APPROVED' ? 'Verified' : 'Submit for Verification'}
+              </button>
+              {panelError && <p role="alert" className="mt-3 text-xs text-red-600">{panelError}</p>}
+            </div>
+          </HomeSection>
+        )}
+
+        {identityCompressorOpen && (
+          <TenantPhotoCompressorModal
+            mediaPurpose={identityCompressorPurpose}
+            initialMode={identityCompressorMode}
+            onClose={() => setIdentityCompressorOpen(false)}
+            onPhotoReceived={(file, source) => void receiveIdentityPhoto(file, source)}
+          />
+        )}
+
+        {replacePhotoOpen && (
+          <div className="op-replace-photo-backdrop" role="dialog" aria-modal="true" aria-labelledby="replace-photo-title">
+            <section className="op-replace-photo-dialog">
+              <h2 id="replace-photo-title">Replace Owner Photograph</h2>
+              <p>Your existing confirmed photograph remains available until the replacement is confirmed.</p>
+              <div className="op-replace-photo-actions">
+                <button type="button" onClick={() => openIdentityCompressor('photo', 'camera')}>Live Camera</button>
+                <button type="button" onClick={() => openIdentityCompressor('photo', 'upload')}>Upload from Gallery</button>
+                <button type="button" onClick={() => setReplacePhotoOpen(false)}>Cancel</button>
+              </div>
+            </section>
+          </div>
+        )}
 
         <HomeSection className="op-secondary-section op-privacy-section" delay={330}>
           <button type="button" className="op-secondary-card" onClick={() => openPanel('privacy')}>

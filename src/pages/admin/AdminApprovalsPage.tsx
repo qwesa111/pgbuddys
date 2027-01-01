@@ -21,6 +21,7 @@ import {
 } from '../../components/ui/Primitives';
 import { PGProperty } from '../../types/pgfinder';
 import { formatINR } from '../../utils/formatters';
+import { supabase } from '../../lib/supabase';
 
 function buildGoogleMapsUrl(lat?: number, lng?: number): string | null {
   if (
@@ -52,14 +53,69 @@ export const AdminApprovalsPage: React.FC<{ forcedTab?: 'property' | 'location' 
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTab = searchParams.get('tab');
-  const [tab, setTab] = useState<'property' | 'location'>(
+  const [tab, setTab] = useState<'property' | 'location' | 'identity'>(
     forcedTab || (urlTab === 'location' ? 'location' : 'property')
   );
+  const [identityRows, setIdentityRows] = useState<Array<{ id: string; owner_id: string; revision: number; status: string; full_name: string; email: string; submitted_at: string; media_count: number }>>([]);
+  const [identityStatus, setIdentityStatus] = useState('PENDING');
+  const [identitySearch, setIdentitySearch] = useState('');
+  const [identityDecisionBusy, setIdentityDecisionBusy] = useState(false);
+
+  const decideIdentity = async (id: string, decision: 'APPROVED' | 'CORRECTION_REQUIRED' | 'REJECTED') => {
+    const reason = decision === 'APPROVED' ? null : window.prompt(decision === 'REJECTED' ? 'Rejection reason' : 'Correction reason');
+    if (decision !== 'APPROVED' && !reason?.trim()) return;
+    setIdentityDecisionBusy(true);
+    try {
+      const { error } = await supabase.rpc('admin_owner_identity_decide_v1', {
+        p_verification_id: id,
+        p_decision: decision,
+        p_reason: reason?.trim() ?? null,
+      });
+      if (error) throw error;
+      setIdentityRows((rows) => rows.filter((row) => row.id !== id));
+    } finally {
+      setIdentityDecisionBusy(false);
+    }
+  };
+
+  const viewIdentityMedia = async (verificationId: string) => {
+    const { data, error } = await supabase.rpc('admin_owner_identity_details_v1', {
+      p_verification_id: verificationId,
+    });
+    if (error) throw error;
+    const details = data as { media?: Array<{ id: string; filename: string }> };
+    const session = (await supabase.auth.getSession()).data.session;
+    for (const media of details.media ?? []) {
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/owner-identity-media`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session?.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'read', mediaId: media.id, adminRead: true }),
+      });
+      if (!response.ok) continue;
+      const payload = await response.json() as { url: string };
+      window.open(payload.url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  useEffect(() => {
+    if (tab !== 'identity') return;
+    void supabase.rpc('admin_owner_identity_list_v1', {
+      p_search: identitySearch || null,
+      p_status: identityStatus,
+      p_limit: 50,
+      p_offset: 0,
+    }).then(({ data, error }) => {
+      if (!error) setIdentityRows(((data as { items?: typeof identityRows })?.items ?? []));
+    });
+  }, [tab, identityStatus, identitySearch]);
 
   useEffect(() => {
     if (forcedTab) {
       setTab(forcedTab);
-    } else if (urlTab === 'location' || urlTab === 'property') {
+    } else if (urlTab === 'location' || urlTab === 'property' || urlTab === 'identity') {
       setTab(urlTab);
     } else if (urlTab === 'documents') {
       navigate('/admin/documents', { replace: true });
@@ -111,7 +167,7 @@ export const AdminApprovalsPage: React.FC<{ forcedTab?: 'property' | 'location' 
     [properties, locPropId]
   );
 
-  const switchTab = (next: 'property' | 'location') => {
+  const switchTab = (next: 'property' | 'location' | 'identity') => {
     setTab(next);
     setSearchParams({ tab: next });
   };
@@ -555,7 +611,7 @@ export const AdminApprovalsPage: React.FC<{ forcedTab?: 'property' | 'location' 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold font-display">
-            {tab === 'property' ? 'Property Verification & Approvals' : 'Location Verification'}
+            {tab === 'property' ? 'Property Verification & Approvals' : tab === 'location' ? 'Location Verification' : 'Owner Identity Verification'}
           </h1>
           <p className="text-xs text-[#64748B] dark:text-[#9CA3AF] mt-0.5">
             Property approval, GPS verification, and public ₹299/subscription listing remain strictly independent workflows. Opening Google Maps does not auto-verify coordinates.
@@ -586,11 +642,12 @@ export const AdminApprovalsPage: React.FC<{ forcedTab?: 'property' | 'location' 
         {[
           { id: 'property', label: 'Property Verification' },
           { id: 'location', label: 'Location Verification' },
+          { id: 'identity', label: 'Owner Identity' },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
-            onClick={() => switchTab(t.id as 'property' | 'location')}
+            onClick={() => switchTab(t.id as 'property' | 'location' | 'identity')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
               tab === t.id
                 ? 'bg-[#047857] text-white dark:bg-[#34D399] dark:text-[#0B1220]'
@@ -602,7 +659,41 @@ export const AdminApprovalsPage: React.FC<{ forcedTab?: 'property' | 'location' 
         ))}
       </div>
 
-      {tab === 'property' ? (
+      {tab === 'identity' ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <input value={identitySearch} onChange={(event) => setIdentitySearch(event.target.value)}
+              placeholder="Search owner name, email or mobile" className="h-10 min-w-64 rounded-xl border px-3 text-sm" />
+            <select value={identityStatus} onChange={(event) => setIdentityStatus(event.target.value)} className="h-10 rounded-xl border px-3 text-sm">
+              <option value="PENDING">Pending</option>
+              <option value="APPROVED">Approved</option>
+              <option value="CORRECTION_REQUIRED">Correction Required</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+          </div>
+          <div className="overflow-x-auto rounded-2xl border">
+            <table className="w-full text-left text-xs">
+              <thead><tr><th className="p-3">Owner</th><th className="p-3">Status</th><th className="p-3">Submitted</th><th className="p-3">Documents</th><th className="p-3">Actions</th></tr></thead>
+              <tbody>{identityRows.map((row) => (
+                <tr key={row.id} className="border-t">
+                  <td className="p-3"><strong>{row.full_name}</strong><div>{row.email}</div></td>
+                  <td className="p-3">{row.status}</td>
+                  <td className="p-3">{row.submitted_at ? new Date(row.submitted_at).toLocaleString() : '—'}</td>
+                  <td className="p-3">{row.media_count}</td>
+                  <td className="p-3">
+                    <div className="flex flex-wrap gap-1">
+                      <button type="button" disabled={identityDecisionBusy} onClick={() => void decideIdentity(row.id, 'APPROVED')} className="rounded-lg border border-emerald-300 px-2 py-1 text-emerald-700">Approve</button>
+                      <button type="button" disabled={identityDecisionBusy} onClick={() => void viewIdentityMedia(row.id).catch(() => undefined)} className="rounded-lg border px-2 py-1">Secure View</button>
+                      <button type="button" disabled={identityDecisionBusy} onClick={() => void decideIdentity(row.id, 'CORRECTION_REQUIRED')} className="rounded-lg border border-amber-300 px-2 py-1 text-amber-700">Correct</button>
+                      <button type="button" disabled={identityDecisionBusy} onClick={() => void decideIdentity(row.id, 'REJECTED')} className="rounded-lg border border-red-300 px-2 py-1 text-red-700">Reject</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+      ) : tab === 'property' ? (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <KpiCard

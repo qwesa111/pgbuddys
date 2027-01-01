@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { FileCheck2, ShieldAlert } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { FileCheck2, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import { usePGFinder } from '../../context/PGFinderContext';
 import {
   ActionBtn,
@@ -10,6 +10,25 @@ import {
 } from '../../components/ui/Primitives';
 import { AdminDataTable, TableColumn } from '../../components/ui/AdminDataTable';
 import { UnifiedDocumentRecord } from '../../types/pgfinder';
+import { supabase } from '../../lib/supabase';
+
+type IdentityRow = {
+  id: string;
+  owner_id: string;
+  revision: number;
+  status: 'PENDING' | 'APPROVED' | 'CORRECTION_REQUIRED' | 'REJECTED';
+  full_name: string;
+  email: string;
+  mobile_number: string;
+  submitted_at: string;
+  media_count: number;
+};
+
+type IdentityDetails = {
+  verification: { id: string; revision: number; status: string; submitted_at: string; reviewed_at: string | null; review_reason: string | null };
+  personal: { fullName: string; email: string; mobileNumber: string } | null;
+  media: Array<{ id: string; category: 'PHOTO' | 'DOCUMENT'; document_type: string | null; filename: string; mime: string; bytes: number; capture_source: string | null; verified_at: string | null }>;
+};
 
 type DocTab =
   | 'all'
@@ -41,6 +60,83 @@ export const AdminDocumentsPage: React.FC = () => {
   } | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<UnifiedDocumentRecord | null>(null);
   const [banner, setBanner] = useState('');
+  const [documentTab, setDocumentTab] = useState<'owner' | 'tenant'>('owner');
+  const [identityRows, setIdentityRows] = useState<IdentityRow[]>([]);
+  const [identityTotal, setIdentityTotal] = useState(0);
+  const [identityStatus, setIdentityStatus] = useState('PENDING');
+  const [identitySearch, setIdentitySearch] = useState('');
+  const [identityPage, setIdentityPage] = useState(0);
+  const [identityLoading, setIdentityLoading] = useState(false);
+  const [identityDetails, setIdentityDetails] = useState<IdentityDetails | null>(null);
+  const [identityDetailsLoading, setIdentityDetailsLoading] = useState(false);
+  const [identityDecisionBusy, setIdentityDecisionBusy] = useState(false);
+
+  const loadIdentityRows = async () => {
+    setIdentityLoading(true);
+    const { data, error } = await supabase.rpc('admin_owner_identity_list_v1', {
+      p_search: identitySearch || null,
+      p_status: identityStatus,
+      p_limit: 25,
+      p_offset: identityPage * 25,
+    });
+    if (!error) {
+      const result = data as { items?: IdentityRow[]; total?: number };
+      setIdentityRows(result.items ?? []);
+      setIdentityTotal(result.total ?? 0);
+    } else {
+      setBanner(error.message);
+    }
+    setIdentityLoading(false);
+  };
+
+  useEffect(() => {
+    if (documentTab === 'owner') void loadIdentityRows();
+  }, [documentTab, identityStatus, identitySearch, identityPage]);
+
+  const openIdentityDetails = async (id: string) => {
+    setIdentityDetailsLoading(true);
+    const { data, error } = await supabase.rpc('admin_owner_identity_details_v1', { p_verification_id: id });
+    if (error) setBanner(error.message);
+    else setIdentityDetails(data as IdentityDetails);
+    setIdentityDetailsLoading(false);
+  };
+
+  const decideIdentity = async (decision: 'APPROVED' | 'CORRECTION_REQUIRED' | 'REJECTED') => {
+    if (!identityDetails) return;
+    const reason = decision === 'APPROVED' ? null : window.prompt(decision === 'REJECTED' ? 'Rejection reason' : 'Correction reason');
+    if (decision !== 'APPROVED' && !reason?.trim()) return;
+    setIdentityDecisionBusy(true);
+    const { error } = await supabase.rpc('admin_owner_identity_decide_v1', {
+      p_verification_id: identityDetails.verification.id,
+      p_decision: decision,
+      p_reason: reason?.trim() ?? null,
+    });
+    if (error) setBanner(error.message);
+    else {
+      setBanner(decision === 'APPROVED' ? 'Owner identity approved.' : decision === 'CORRECTION_REQUIRED' ? 'Correction requested.' : 'Owner identity rejected.');
+      setIdentityDetails(null);
+      await loadIdentityRows();
+    }
+    setIdentityDecisionBusy(false);
+  };
+
+  const secureIdentityMedia = async (mediaId: string) => {
+    const session = (await supabase.auth.getSession()).data.session;
+    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/owner-identity-media`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session?.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'read', mediaId, adminRead: true }),
+    });
+    if (!response.ok) {
+      setBanner('Secure document could not be opened.');
+      return;
+    }
+    const payload = await response.json() as { url: string };
+    window.open(payload.url, '_blank', 'noopener,noreferrer');
+  };
 
   const activeDocs = useMemo(
     () => unifiedDocuments.filter((d) => !d.archived),
@@ -204,6 +300,11 @@ export const AdminDocumentsPage: React.FC = () => {
         </span>
       </div>
 
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setDocumentTab('owner')} className={`px-4 py-2 rounded-xl text-sm font-semibold ${documentTab === 'owner' ? 'bg-[#047857] text-white' : 'border'}`}>Owner Identity Verification</button>
+        <button type="button" onClick={() => setDocumentTab('tenant')} className={`px-4 py-2 rounded-xl text-sm font-semibold ${documentTab === 'tenant' ? 'bg-[#047857] text-white' : 'border'}`}>Tenant Documents</button>
+      </div>
+
       {banner && (
         <div className="p-3 rounded-xl border border-[#059669]/30 bg-[#059669]/10 text-[#059669] dark:text-[#34D399] text-xs flex items-center justify-between gap-2">
           <span>{banner}</span>
@@ -213,16 +314,60 @@ export const AdminDocumentsPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <KpiCard label="Total Documents" value={counts.total} onClick={() => setTab('all')} />
-        <KpiCard label="Pending" value={counts.pending} tone="warning" onClick={() => setTab('pending')} />
-        <KpiCard label="Under Review" value={counts.underReview} tone="info" onClick={() => setTab('pending')} />
-        <KpiCard label="Verified" value={counts.verified} tone="success" onClick={() => setTab('verified')} />
-        <KpiCard label="Rejected" value={counts.rejected} tone="error" onClick={() => setTab('rejected')} />
-        <KpiCard label="Replacement Req" value={counts.replacement} tone="warning" onClick={() => setTab('rejected')} />
-      </div>
+      {documentTab === 'owner' && (
+        <section className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {(['PENDING', 'APPROVED', 'CORRECTION_REQUIRED', 'REJECTED'] as const).map((status) => (
+              <button type="button" key={status} onClick={() => { setIdentityStatus(status); setIdentityPage(0); }}
+                className="rounded-2xl border bg-white p-4 text-left dark:bg-[#111827]">
+                <span className="text-xs text-[#64748B]">{status.replaceAll('_', ' ')}</span>
+                <strong className="mt-1 block text-xl">{status === identityStatus ? identityTotal : '—'}</strong>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <label className="relative min-w-64 flex-1">
+              <Search size={15} className="absolute left-3 top-3 text-[#64748B]" />
+              <input value={identitySearch} onChange={(event) => { setIdentitySearch(event.target.value); setIdentityPage(0); }}
+                placeholder="Search owner name, email or mobile" className="h-10 w-full rounded-xl border pl-9 pr-3 text-sm" />
+            </label>
+            <select value={identityStatus} onChange={(event) => { setIdentityStatus(event.target.value); setIdentityPage(0); }}
+              className="h-10 rounded-xl border px-3 text-sm">
+              <option value="PENDING">Pending Review</option>
+              <option value="APPROVED">Approved</option>
+              <option value="CORRECTION_REQUIRED">Correction Required</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+            <button type="button" onClick={() => void loadIdentityRows()} className="inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-sm font-semibold">
+              <RefreshCw size={15} /> Refresh
+            </button>
+          </div>
+          {identityLoading ? <div className="h-48 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" /> : identityRows.length ? (
+            <div className="overflow-x-auto rounded-2xl border">
+              <table className="w-full text-left text-xs">
+                <thead><tr className="border-b"><th className="p-3">Owner</th><th className="p-3">Contact</th><th className="p-3">Documents</th><th className="p-3">Submitted</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead>
+                <tbody>{identityRows.map((row) => (
+                  <tr key={row.id} className="border-b last:border-0">
+                    <td className="p-3 font-semibold">{row.full_name}</td>
+                    <td className="p-3">{row.email}<div>{row.mobile_number}</div></td>
+                    <td className="p-3">{row.media_count}</td>
+                    <td className="p-3">{row.submitted_at ? new Date(row.submitted_at).toLocaleString() : '—'}</td>
+                    <td className="p-3">{row.status}</td>
+                    <td className="p-3"><button type="button" onClick={() => void openIdentityDetails(row.id)} className="rounded-xl border px-3 py-2 font-semibold">{row.status === 'PENDING' ? 'Review Details' : 'View Details'}</button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-[#64748B]">No owner identity requests found.</div>}
+          <div className="flex justify-between text-xs">
+            <button type="button" disabled={identityPage === 0} onClick={() => setIdentityPage((page) => Math.max(0, page - 1))} className="rounded-xl border px-3 py-2 disabled:opacity-50">Previous</button>
+            <span>Page {identityPage + 1} · {identityTotal} requests</span>
+            <button type="button" disabled={(identityPage + 1) * 25 >= identityTotal} onClick={() => setIdentityPage((page) => page + 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Next</button>
+          </div>
+        </section>
+      )}
 
-      <div className="flex items-center gap-1 overflow-x-auto pb-1">
+      {documentTab === 'tenant' && <div className="flex items-center gap-1 overflow-x-auto pb-1">
         {(
           [
             { id: 'all', label: 'All Documents' },
@@ -247,9 +392,9 @@ export const AdminDocumentsPage: React.FC = () => {
             {t.label}
           </button>
         ))}
-      </div>
+      </div>}
 
-      <AdminDataTable
+      {documentTab === 'tenant' && <AdminDataTable
         data={tabFiltered}
         columns={columns}
         rowKey={(d) => d.id}
@@ -281,7 +426,38 @@ export const AdminDocumentsPage: React.FC = () => {
         onFilterChange={(k, v) => setFilters((p) => ({ ...p, [k]: v }))}
         onClearFilters={() => setFilters({ category: 'ALL', status: 'ALL' })}
         exportFilename="unified-documents-export.csv"
-      />
+      />}
+
+      {identityDetailsLoading && <div className="h-40 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />}
+      {identityDetails && (
+        <ModalSheet open onClose={() => setIdentityDetails(null)} title="Owner Identity Verification" subtitle={`Revision ${identityDetails.verification.revision} · ${identityDetails.personal?.fullName || ''}`} maxWidth="max-w-3xl">
+          <div className="space-y-4 text-sm">
+            <section className="rounded-2xl border p-4">
+              <h2 className="font-bold">Personal Details</h2>
+              <p>{identityDetails.personal?.fullName}</p>
+              <p>{identityDetails.personal?.email}</p>
+              <p>{identityDetails.personal?.mobileNumber}</p>
+              <p className="mt-2 text-xs text-[#64748B]">Submitted {identityDetails.verification.submitted_at ? new Date(identityDetails.verification.submitted_at).toLocaleString() : '—'}</p>
+            </section>
+            <section className="rounded-2xl border p-4 space-y-3">
+              <h2 className="font-bold">Submitted Media</h2>
+              {identityDetails.media.map((item) => (
+                <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
+                  <div><strong>{item.document_type || 'Owner Photograph'}</strong><div className="text-xs text-[#64748B]">{item.filename} · {(item.bytes / 1024).toFixed(1)} KB</div></div>
+                  <button type="button" onClick={() => void secureIdentityMedia(item.id)} className="rounded-xl border px-3 py-2 text-xs font-semibold">Secure View</button>
+                </div>
+              ))}
+            </section>
+            {identityDetails.verification.status === 'PENDING' && (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={identityDecisionBusy} onClick={() => void decideIdentity('APPROVED')} className="min-h-10 rounded-xl bg-emerald-600 px-4 font-semibold text-white">Approve</button>
+                <button type="button" disabled={identityDecisionBusy} onClick={() => void decideIdentity('CORRECTION_REQUIRED')} className="min-h-10 rounded-xl border border-amber-500 px-4 font-semibold text-amber-700">Request Correction</button>
+                <button type="button" disabled={identityDecisionBusy} onClick={() => void decideIdentity('REJECTED')} className="min-h-10 rounded-xl border border-red-500 px-4 font-semibold text-red-700">Reject</button>
+              </div>
+            )}
+          </div>
+        </ModalSheet>
+      )}
 
       {/* View / Review Document Modal */}
       <ModalSheet

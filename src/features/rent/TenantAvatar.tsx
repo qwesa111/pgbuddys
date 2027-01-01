@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { readTenantPhoto } from './rentApi';
+import { readTenantPhoto } from '../../lib/tenantPhoto';
+import { useAuth } from '../../auth/AuthContext';
 
 export function TenantAvatar({
   mediaId,
@@ -10,20 +11,20 @@ export function TenantAvatar({
   name: string;
   size?: number;
 }) {
-  const [url, setUrl] = useState('');
+  const { user } = useAuth();
+  const identity = `${user?.id ?? ''}:${mediaId ?? ''}`;
+  const [photo, setPhoto] = useState({ identity: '', url: '' });
+  const url = photo.identity === identity ? photo.url : '';
   const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => setRetry(0), [mediaId]);
   useEffect(() => {
     let active = true;
-    setUrl('');
     setFailed(false);
-    if (!mediaId) return () => { active = false; };
+    if (!mediaId || !user?.id) return () => { active = false; };
     void readTenantPhoto(mediaId)
-      .then((value) => { if (active) setUrl(value); })
+      .then((value) => { if (active) setPhoto({ identity, url: value }); })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [mediaId, retry]);
+  }, [mediaId, user?.id, identity]);
   const initials = name.trim().split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'PG';
   return (
     <span
@@ -31,7 +32,7 @@ export function TenantAvatar({
       style={{ width: size, height: size }}
     >
       {url && !failed
-        ? <img src={url} alt="" className="h-full w-full object-cover" onError={() => { if (retry === 0) { setUrl(''); setRetry(1); } else setFailed(true); }} />
+        ? <img src={url} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />
         : initials}
     </span>
   );

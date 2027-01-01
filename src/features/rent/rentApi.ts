@@ -1256,10 +1256,4 @@ export async function cleanupPaymentProof(mediaId: string): Promise<void> {
   });
 }
 
-export async function readTenantPhoto(mediaId: string): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('tenant-media-read-url', {
-    body: { mediaId, purpose: 'Rent Collection tenant photo' },
-  });
-  if (error) throw new Error('Tenant photo could not be loaded.');
-  return (data as { url: string }).url;
-}
+export { readTenantPhoto } from '../../lib/tenantPhoto';

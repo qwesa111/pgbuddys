@@ -66,6 +66,8 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
+import { getOwnerIdentity } from '../onboarding/ownerIdentityApi';
+import { TenantPhotoCompressorModal } from '../onboarding/TenantPhotoCompressorModal';
 import { PropertyMap } from './LazyPropertyMap';
 import {
   archiveProperty,
@@ -691,6 +693,8 @@ export const OwnerPropertiesPage: React.FC<{
     selectedMenuDayRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [menuDay]);
   const [replaceTarget, setReplaceTarget] = useState<string | null>(null);
+  const [propertyCompressorOpen, setPropertyCompressorOpen] = useState(false);
+  const [propertyCompressorMode, setPropertyCompressorMode] = useState<'camera' | 'upload'>('upload');
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraLoading, setCameraLoading] = useState(false);
   const [cameraError, setCameraError] = useState('');
@@ -798,6 +802,23 @@ export const OwnerPropertiesPage: React.FC<{
     if (wizardRequested) restoredListScroll.current = false;
     else setRestoringWizard(false);
   }, [wizardRequested, editingPropertyId]);
+
+  useEffect(() => {
+    if (!wizardRequested || !auth.user?.id) return;
+    let active = true;
+    void getOwnerIdentity().then((identity) => {
+      if (!active || identity.effectiveApprovedVerification?.status === 'APPROVED') return;
+      setWizardOpen(false);
+      setError('Complete owner identity verification before adding a property.');
+      navigate('/owner/profile');
+    }).catch(() => {
+      if (active) {
+        setWizardOpen(false);
+        navigate('/owner/profile');
+      }
+    });
+    return () => { active = false; };
+  }, [auth.user?.id, navigate, wizardRequested]);
 
   useEffect(() => {
     if (!ownerViewKey || wizardRequested || editingPropertyId) return;
@@ -1588,7 +1609,18 @@ export const OwnerPropertiesPage: React.FC<{
     }
   };
 
-  const openNewWizard = () => {
+  const openNewWizard = async () => {
+    try {
+      const identity = await getOwnerIdentity();
+      if (identity.effectiveApprovedVerification?.status !== 'APPROVED') {
+        setError('Complete owner identity verification before adding a property.');
+        navigate('/owner/profile');
+        return;
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Owner identity verification could not be checked.');
+      return;
+    }
     rememberListing();
     // Add PG explicitly starts a new form; saved registrations have their own Resume action.
     restoredUserId.current = auth.user?.id ?? null;
@@ -1818,7 +1850,7 @@ export const OwnerPropertiesPage: React.FC<{
     try {
       const revisionId = await ensurePhotoRevision();
       await runWithConcurrency(queued, PHOTO_UPLOAD_CONCURRENCY, async (item) => {
-        await uploadPhotoItem(item, savedId, true, revisionId);
+        await uploadPhotoItem(item, savedId, false, revisionId);
       });
       await synchronizePhotoOrder(savedId, undefined, undefined, revisionId);
     } finally {
@@ -1845,13 +1877,8 @@ export const OwnerPropertiesPage: React.FC<{
   };
 
   const startCamera = () => {
-    setCameraCaptures([]);
-    setCameraError('');
-    if (!navigator.mediaDevices?.getUserMedia) {
-      cameraInput.current?.click();
-      return;
-    }
-    setCameraOpen(true);
+    setPropertyCompressorMode('camera');
+    setPropertyCompressorOpen(true);
   };
 
   const closeCamera = () => {
@@ -2722,7 +2749,10 @@ export const OwnerPropertiesPage: React.FC<{
               ].slice(photos.length).map(([title, description, Icon], index) => {
                 const GuideIcon = Icon as typeof Building2;
                 return <HomeSection key={String(title)} delay={index * 35} className="op-photo-guide">
-                  <button type="button" disabled={saving || photoCapacityUsed >= 7} onClick={() => galleryInput.current?.click()}>
+                  <button type="button" disabled={saving || photoCapacityUsed >= 7} onClick={() => {
+                    setPropertyCompressorMode('upload');
+                    setPropertyCompressorOpen(true);
+                  }}>
                     <GuideIcon size={24} /><strong><HomeText>{String(title)}</HomeText></strong><small>{String(description)}</small><Plus size={16} aria-hidden="true" />
                   </button>
                 </HomeSection>;
@@ -2747,7 +2777,10 @@ export const OwnerPropertiesPage: React.FC<{
               <p className="mb-3 text-xs text-[#64748B] dark:text-[#9CA3AF]">Drop photographs here, or choose images from your device.</p>
               <div className="op-photo-actions flex flex-wrap gap-2">
                 <button type="button" onClick={startCamera} disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#047857] px-4 text-sm font-semibold text-white disabled:opacity-50"><Camera className="h-4 w-4" />Take Photo</button>
-                <button type="button" onClick={() => galleryInput.current?.click()} disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#D1D5DB] px-4 text-sm font-semibold disabled:opacity-50 dark:border-[#4B5563]"><Plus className="h-4 w-4" />Choose from Gallery</button>
+                <button type="button" onClick={() => {
+                  setPropertyCompressorMode('upload');
+                  setPropertyCompressorOpen(true);
+                }} disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#D1D5DB] px-4 text-sm font-semibold disabled:opacity-50 dark:border-[#4B5563]"><Plus className="h-4 w-4" />Choose from Gallery</button>
                 {failedRetryableCount > 0 && <button type="button" onClick={() => void retryAllPhotos()} disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-amber-500 px-4 text-sm font-semibold text-amber-800 disabled:opacity-50 dark:text-amber-300"><RefreshCw className="h-4 w-4" />Retry failed ({failedRetryableCount})</button>}
                 <input ref={cameraInput} hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => { void addPhotoFiles(event.target.files); event.target.value = ''; }} />
                 <input ref={galleryInput} hidden type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => { void addPhotoFiles(event.target.files); event.target.value = ''; }} />
@@ -2768,6 +2801,18 @@ export const OwnerPropertiesPage: React.FC<{
             <span>I confirm that the information is accurate and I am authorized to manage this property.</span>
           </label>}
           </>
+        )}
+
+        {propertyCompressorOpen && (
+          <TenantPhotoCompressorModal
+            mediaPurpose="property-photo"
+            initialMode={propertyCompressorMode}
+            onClose={() => setPropertyCompressorOpen(false)}
+            onPhotoReceived={(file) => {
+              setPropertyCompressorOpen(false);
+              void addPhotoFiles([file]);
+            }}
+          />
         )}
 
         {cameraOpen && (

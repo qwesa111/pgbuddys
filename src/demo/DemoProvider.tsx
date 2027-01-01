@@ -2,7 +2,7 @@ import React, {createContext, useCallback, useContext, useEffect, useRef, useSta
 import type {DemoRole, DemoState} from './demoTypes';
 import {readDemo, saveDemo} from './demoStorage';
 import {seedDemo} from './data/seed';
-import {validateState} from './services/demoService';
+import {reconcileAcceptedRequests, validateState} from './services/demoService';
 interface Context {state: DemoState; mutate: (change: (draft: DemoState) => void) => boolean; reset: () => void; message: string; storageWarning: boolean; tell: (text: string) => void}
 const DemoContext = createContext<Context | null>(null);
 export function DemoProvider({role, children}: {role: DemoRole; children: React.ReactNode}) {
@@ -20,6 +20,10 @@ export function DemoProvider({role, children}: {role: DemoRole; children: React.
     apply(); mq.addEventListener('change', apply);
     return () => {mq.removeEventListener('change', apply); document.documentElement.classList.toggle('dark', previous);};
   }, [state.preferences.theme]);
+  useEffect(() => {
+    const draft=structuredClone(latest.current);
+    if(reconcileAcceptedRequests(draft)) commit(draft);
+  }, [state, commit]);
   return <DemoContext.Provider value={{state, mutate, reset: () => {commit(seedDemo(role)); tell('Demo data reset.');}, message, storageWarning, tell}}>{children}</DemoContext.Provider>;
 }
 export function useDemo() {const value = useContext(DemoContext); if (!value) throw new Error('Demo provider required'); return value;}

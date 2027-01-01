@@ -45,6 +45,7 @@ import {
 } from 'recharts';
 import { useAuth } from '../../auth/AuthContext';
 import { ExpenseBillUploader } from './ExpenseBillUploader';
+import type { ExpenseBillUploaderHandle } from './ExpenseBillUploader';
 import { FullScreenActionPage } from '../../components/ui/FullScreenActionPage';
 import { AnimatedCounter, SplitBlurText } from '../../components/ui/AnimationAndSkeleton';
 import {
@@ -370,8 +371,10 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
   const today = istToday();
   const [section, setSection] = useState<Section>(() => {
     const requested = searchParams.get('tab');
-    return requested === 'history' || requested === 'analytics' || requested === 'recurring'
-      || requested === 'categories' || requested === 'budgets' ? requested : 'overview';
+    if (requested === 'analytics') return 'overview';
+    if (requested === 'categories') return 'categories';
+    return requested === 'history' || requested === 'recurring'
+      || requested === 'budgets' ? requested : 'overview';
   });
   const [month, setMonth] = useState(currentMonth);
   const [propertyId, setPropertyId] = useState<string | null>(() => searchParams.get('propertyId'));
@@ -431,6 +434,7 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
   const [formReason, setFormReason] = useState('');
   const [detail, setDetail] = useState<ExpenseRecord | null>(null);
   const [auditTarget, setAuditTarget] = useState<ExpenseRecord | null>(null);
+  const billUploaderRef = useRef<ExpenseBillUploaderHandle>(null);
   const [audit, setAudit] = useState<ExpenseHistoryEvent[]>([]);
   const [auditError, setAuditError] = useState('');
   const [categoryName, setCategoryName] = useState('');
@@ -745,6 +749,7 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
       if (draft.expenseDate > today) throw new Error('Expense date cannot be in the future.');
       if (isOwner && !draft.propertyId) throw new Error('Choose a property before saving a business expense.');
       if (billBusy) throw new Error('Wait for the bill upload and verification to finish.');
+      const attachmentId = await billUploaderRef.current?.uploadPendingBill() ?? null;
       const payload: ExpensePayload = {
         propertyId: isOwner ? draft.propertyId : null,
         categoryId: draft.categoryId,
@@ -756,7 +761,7 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
         supplierMobile: draft.supplierMobile.trim() || null,
         referenceNumber: draft.referenceNumber.trim() || null,
         notes: draft.notes.trim() || null,
-        attachmentId: draft.attachmentId,
+        attachmentId,
         recurring: draft.recurring,
         recurringFrequency: 'MONTHLY',
         recurringDay: draft.recurring ? Number(draft.recurringDay) : null,
@@ -1194,9 +1199,8 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
     categories: LayoutGrid,
     budgets: ShieldCheck,
   };
-  const visibleSections = isOwner
-    ? sections.filter((item) => item.id === 'overview' || item.id === 'history' || item.id === 'recurring' || item.id === 'budgets')
-    : sections;
+  const visibleSections = sections.filter((item) => item.id === 'overview' || item.id === 'history'
+    || item.id === 'recurring' || item.id === 'budgets');
   const activeRecurring = recurring.filter((item) => item.status === 'ACTIVE');
   const visibleRecurring = recurring.filter((item) => item.status === recurringFilter
     || (recurringFilter === 'ALL' && item.status !== 'ARCHIVED'));
@@ -1289,11 +1293,11 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
   ) + 1);
 
   return (
-    <main className={`mx-auto max-w-7xl space-y-5 px-3 pb-24 pt-4 sm:px-5 lg:px-7 ${isOwner ? 'expense-tracker-owner' : ''}`}>
-      <header className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${isOwner ? `expense-owner-mobile-header ${section === 'overview' ? 'expense-owner-overview-header' : ''}` : ''}`}>
+    <main className={`mx-auto max-w-7xl space-y-5 px-3 pb-24 pt-4 sm:px-5 lg:px-7 ${isOwner ? 'expense-tracker-owner' : 'expense-tracker-owner expense-tracker-tenant'}`}>
+      <header className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${isOwner ? `expense-owner-mobile-header ${section === 'overview' ? 'expense-owner-overview-header' : ''}` : `expense-owner-mobile-header ${section === 'overview' ? 'expense-owner-overview-header' : ''}`}`}>
         <div className="flex items-start gap-3">
           <Link to={isOwner ? '/owner/dashboard' : '/tenant/dashboard'} aria-label={isOwner ? 'Back to PG Owner Dashboard Home' : 'Back to Tenant Dashboard'}
-            className={`mt-0.5 rounded-xl border border-[#E2E8F0] p-2 dark:border-[#374151] ${isOwner ? 'expense-owner-header-back' : ''}`}><ArrowLeft size={17} /></Link>
+            className="mt-0.5 rounded-xl border border-[#E2E8F0] p-2 dark:border-[#374151] expense-owner-header-back"><ArrowLeft size={17} /></Link>
           <div>
             {isOwner
               ? <SplitBlurText as="h1" text={title} className="text-xl font-bold font-display text-white sm:text-2xl" />
@@ -1305,7 +1309,7 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
           </div>
         </div>
         <button type="button" onClick={createDraft}
-          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#047857] px-5 text-sm font-semibold text-white dark:bg-[#34D399] dark:text-[#0B1220] ${isOwner ? 'expense-owner-header-cta' : ''}`}>
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#047857] px-5 text-sm font-semibold text-white dark:bg-[#34D399] dark:text-[#0B1220] expense-owner-header-cta">
           <Plus size={18} /> {isOwner ? 'Add Business Expense' : 'Add Expense'}
         </button>
       </header>
@@ -1350,16 +1354,14 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
         </div>
       )}
 
-      <nav className={isOwner ? 'expense-owner-tabs' : 'flex gap-2 overflow-x-auto pb-1'} aria-label="Expense tracker sections">
+      <nav className="expense-owner-tabs" aria-label="Expense tracker sections">
         {visibleSections.map((item) => {
           const Icon = sectionIcons[item.id];
           return (
             <button key={item.id} type="button" aria-current={section === item.id ? 'page' : undefined}
               onClick={() => setSection(item.id)}
-              className={isOwner
-                ? 'expense-owner-tab'
-                : `min-h-10 shrink-0 rounded-xl px-3 text-xs font-semibold ${section === item.id ? 'bg-[#047857] text-white dark:bg-[#34D399] dark:text-[#0B1220]' : 'border border-[#E2E8F0] text-[#475569] dark:border-[#374151] dark:text-[#CBD5E1]'}`}>
-              {isOwner && <Icon className="expense-owner-tab-icon" size={18} aria-hidden="true" />}
+              className="expense-owner-tab">
+              <Icon className="expense-owner-tab-icon" size={18} aria-hidden="true" />
               <span>{item.label}</span>
             </button>
           );
@@ -1394,26 +1396,26 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
                 </article>
               </section>
             ) : (
-              <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <article className={`${panelClass} border-l-4 border-l-[#047857] dark:border-l-[#34D399]`}>
-                  <p className="text-xs text-slate-500">Total Expenses · {month}</p>
-                  <p className="mt-2 text-2xl font-bold font-mono-num">{formatPaiseToINR(summary.totalExpensePaise)}</p>
-                  <p className="mt-1 text-xs text-slate-500">{summary.transactionCount} recorded transactions</p>
+              <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <article className="expense-owner-stat expense-owner-stat-expense">
+                  <div className="expense-owner-stat-top"><span className="expense-owner-stat-icon"><Wallet size={16} /></span><span className="expense-owner-stat-label">Total expenses · {month}</span></div>
+                  <p className="expense-owner-stat-value">{formatPaiseToINR(summary.totalExpensePaise)}</p>
+                  <p className="expense-owner-stat-detail">{summary.transactionCount} recorded transactions</p>
                 </article>
-                <article className={panelClass}>
-                  <p className="text-xs text-slate-500">Previous Period</p>
-                  <p className="mt-2 text-xl font-bold font-mono-num">{formatPaiseToINR(summary.previousExpensePaise)}</p>
-                  <p className="mt-1 text-xs text-slate-500">For the previous equal-length period</p>
+                <article className="expense-owner-stat expense-owner-stat-income">
+                  <div className="expense-owner-stat-top"><span className="expense-owner-stat-icon"><History size={16} /></span><span className="expense-owner-stat-label">Previous period</span></div>
+                  <p className="expense-owner-stat-value">{formatPaiseToINR(summary.previousExpensePaise)}</p>
+                  <p className="expense-owner-stat-detail">For the previous equal-length period</p>
                 </article>
-                <article className={panelClass}>
-                  <p className="text-xs text-slate-500">Period Change</p>
-                  <p className="mt-2 text-xl font-bold font-mono-num">{reportPercent === null ? '—' : `${reportPercent > 0 ? '+' : ''}${reportPercent}%`}</p>
-                  <p className="mt-1 text-xs text-slate-500">Compared with the previous period</p>
+                <article className="expense-owner-stat expense-owner-stat-surplus">
+                  <div className="expense-owner-stat-top"><span className="expense-owner-stat-icon"><Percent size={16} /></span><span className="expense-owner-stat-label">Period change</span></div>
+                  <p className="expense-owner-stat-value">{reportPercent === null ? '—' : `${reportPercent > 0 ? '+' : ''}${reportPercent}%`}</p>
+                  <p className="expense-owner-stat-detail">Compared with the previous period</p>
                 </article>
-                <article className={panelClass}>
-                  <p className="text-xs text-slate-500">Monthly Recurring</p>
-                  <p className="mt-2 text-xl font-bold font-mono-num">{formatPaiseToINR(totalMonthlyRecurringPaise)}</p>
-                  <p className="mt-1 text-xs text-slate-500">Expected recurring amounts</p>
+                <article className="expense-owner-stat expense-owner-stat-ratio">
+                  <div className="expense-owner-stat-top"><span className="expense-owner-stat-icon"><RefreshCw size={16} /></span><span className="expense-owner-stat-label">Monthly recurring</span></div>
+                  <p className="expense-owner-stat-value">{formatPaiseToINR(totalMonthlyRecurringPaise)}</p>
+                  <p className="expense-owner-stat-detail">Expected recurring amounts</p>
                 </article>
               </section>
             )
@@ -1508,7 +1510,7 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
               <div className="grid grid-cols-2 gap-2">
                 {[
                   { label: 'Expense History', icon: History, action: () => setSection('history') },
-                  { label: 'Analytics', icon: BarChart3, action: () => setSection('analytics') },
+                  { label: 'Analytics', icon: BarChart3, action: () => setSection('overview') },
                   { label: 'Recurring', icon: CalendarDays, action: () => setSection('recurring') },
                   { label: 'Categories', icon: Receipt, action: () => setSection('categories') },
                   { label: 'Budget Settings', icon: Wallet, action: () => setSection('budgets') },
@@ -1521,6 +1523,14 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
 
       {section === 'history' && (
         <section className="space-y-4">
+          {!isOwner && (
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setSection('categories')}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#047857] px-3 text-xs font-semibold text-[#047857] dark:border-[#34D399] dark:text-[#34D399]">
+                <LayoutGrid size={15} /> Manage Categories
+              </button>
+            </div>
+          )}
           <div className={`${panelClass} space-y-3`}>
             {isOwner && (
               <div className="flex flex-wrap gap-2">
@@ -1643,7 +1653,7 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
         </section>
       )}
 
-      {section === 'analytics' && (
+      {(section === 'analytics' || (!isOwner && section === 'overview')) && (
         <div className="space-y-4">
           <div className={`${panelClass} flex flex-wrap items-center gap-3`}>
             <label className="text-xs font-semibold">Period
@@ -1858,6 +1868,12 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
 
       {section === 'categories' && (
         <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
+          {!isOwner && (
+            <button type="button" onClick={() => setSection('history')}
+              className="inline-flex min-h-10 w-fit items-center gap-2 rounded-xl border border-[#E2E8F0] px-3 text-xs font-semibold lg:col-span-2 dark:border-[#374151]">
+              <ArrowLeft size={15} /> Back to History
+            </button>
+          )}
           <form onSubmit={saveCategory} className={`${panelClass} space-y-3 ${isOwner ? 'expense-owner-category-form' : ''}`}>
             {isOwner && <button type="button" onClick={() => setSection('budgets')} className="inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-[#047857] dark:text-[#34D399]"><ArrowLeft size={14} />Back to Budgets</button>}
             <h2 className="text-sm font-bold">{categoryEdit ? 'Rename Custom Category' : 'Add a Private Category'}</h2>
@@ -2087,7 +2103,7 @@ export function ExpenseTrackerPage({ scope }: { scope: ExpenseScope }) {
                 <p className="text-[11px] text-slate-500 sm:col-span-2">Future occurrences are estimates only. Confirm each actual payment using Mark as Paid. Reminder delivery is not configured.</p>
               </div>}
             </div>
-            <ExpenseBillUploader key={`${editingExpense?.id ?? 'new'}-${draft.propertyId}`} scope={scope} propertyId={isOwner ? draft.propertyId || null : null}
+            <ExpenseBillUploader ref={billUploaderRef} key={`${editingExpense?.id ?? 'new'}-${draft.propertyId}`} scope={scope} propertyId={isOwner ? draft.propertyId || null : null}
               mediaId={draft.attachmentId} onChange={(id) => setDraft((current) => current ? { ...current, attachmentId: id } : current)} onBusyChange={notifyBusy} />
             {isOwner && editingExpense && <label className={labelClass}>Reason for this financial edit *
               <input required minLength={3} maxLength={500} value={formReason} onChange={(event) => setFormReason(event.target.value)} className={inputClass} placeholder="Explain what changed" />

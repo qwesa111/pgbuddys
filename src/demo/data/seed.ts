@@ -1,17 +1,47 @@
-import type { DemoRole, DemoState, LocalRecord } from '../demoTypes';
+import type { Bed, DemoRole, DemoState, LocalRecord } from '../demoTypes';
 export const dateAt = (days = 0, base = new Date()) => new Date(base.getTime() + days * 86400000).toISOString().slice(0, 10);
 export const propertyNames = ['GreenNest Premium PG', 'UrbanStay Co-Living', "Sri Lakshmi Women's PG", "Elite Men's Residency", 'Comfort Hub PG', 'Sunrise Executive Stay', 'Maple Living Spaces', 'Royal Comfort PG', "Harmony Women's Residency", 'CityNest Budget PG'];
 export const expenseCategories = ['Food', 'Travel', 'Shopping', 'Rent', 'Groceries', 'Entertainment', 'Health', 'Other'];
 export const businessCategories = ['Electricity', 'Water', 'Building rent', 'Staff salaries', 'Groceries', 'Food supplies', 'Maintenance', 'Internet', 'Cleaning', 'Gas', 'Repairs', 'Miscellaneous'];
 export function seedDemo(role: DemoRole, now = new Date()): DemoState {
   const day = (offset = 0) => dateAt(offset, now);
-  const properties = propertyNames.map((name, i) => ({ id: `demo-p${i}`, name, code: `DEMO-HYD-${101 + i}`, address: `${21 + i * 3}, ${['Madhapur', 'Gachibowli', 'Kondapur', 'Kukatpally', 'Hitech City'][i % 5]}, Hyderabad`, category: ['Co-living','Co-living','Women','Men','Men','Co-living','Co-living','Men','Women','Men'][i], description: `${name} offers comfortable shared living near Hyderabad's technology and education hubs. Spacious rooms, a dedicated caretaker and thoughtfully maintained common areas make settling in easy.`, rent: [7500, 9500, 6800, 8000, 5500, 11000, 8200, 9000, 7200, 4500][i], deposit: 5000, owned: i < 3, status: 'Approved', ac: i % 3 !== 1, food: i % 4 !== 3, amenities: ['Wi-Fi', 'Power backup', 'Washing machine', 'CCTV', 'Purified water', ...(i % 2 ? ['Lift'] : ['Gym', 'Study room'])], rules: 'Quiet hours: 10 PM – 7 AM. No smoking indoors. Visitors require approval. Give 30 days notice before checkout.', timings: 'Gate: 6 AM – 11 PM · Laundry: 7 AM – 9 PM · Gym: 6 AM – 10 PM', rating: 4.2 + i % 4 / 10, images: ['building', 'room', 'dining'].map(kind => new URL(`../assets/${kind}.svg`, import.meta.url).href) }));
+  const properties = propertyNames.map((name, i) => ({
+    id: `demo-p${i}`, name, code: `DEMO-HYD-${101 + i}`, address: `${21 + i * 3}, ${['Madhapur', 'Gachibowli', 'Kondapur', 'Kukatpally', 'Hitech City'][i % 5]}, Hyderabad`,
+    category: ['Co-living','Co-living','Women','Men','Men','Co-living','Co-living','Men','Women','Men'][i],
+    description: `${name} offers comfortable shared living near Hyderabad's technology and education hubs. Spacious rooms, a dedicated caretaker and thoughtfully maintained common areas make settling in easy.`,
+    rent: [7500, 9500, 6800, 8000, 5500, 11000, 8200, 9000, 7200, 4500][i], deposit: 5000, owned: i < 3, status: 'Approved', ac: i % 3 !== 1, food: i % 4 !== 3,
+    amenities: ['Wi-Fi', 'Power backup', 'Washing machine', 'CCTV', 'Purified water', ...(i % 2 ? ['Lift'] : ['Gym', 'Study room'])],
+    rules: 'Quiet hours: 10 PM – 7 AM. No smoking indoors. Visitors require approval. Give 30 days notice before checkout.',
+    timings: 'Gate: 6 AM – 11 PM · Laundry: 7 AM – 9 PM · Gym: 6 AM – 10 PM', rating: 4.2 + i % 4 / 10,
+    images: ['building', 'room', 'dining'].map(kind => new URL(`../assets/${kind}.svg`, import.meta.url).href),
+    contactNumber: 'Demo contact unavailable', contactEmail: 'ravi@example.invalid', ownerName: 'Ravi Kumar', businessName: 'GreenNest Hospitality',
+    propertyType: 'PG / Co-living', acMode: (i % 3 === 1 ? 'Non-AC' : 'AC') as 'AC'|'Non-AC', dailyRent: i % 3 === 0 ? 350 : undefined,
+    sharingTypes: ['Single','Double','Triple','Four'], sharingRent: {Single: [7500,9500,6800,8000,5500,11000,8200,9000,7200,4500][i] + 3000,Double:[7500,9500,6800,8000,5500,11000,8200,9000,7200,4500][i],Triple:Math.round([7500,9500,6800,8000,5500,11000,8200,9000,7200,4500][i]*.85),Four:Math.round([7500,9500,6800,8000,5500,11000,8200,9000,7200,4500][i]*.7)},
+    location: {area:'Hyderabad',city:'Hyderabad',state:'Telangana',pin:'500081'},
+    safety: ['On-site caretaker','CCTV in common areas','Fire extinguishers','Emergency exits'],
+    roomFacilities: ['Bed','Mattress','Wardrobe','Study table','Chair','Ceiling fan',i % 3 === 1?'Ceiling fan':'Air conditioning','Attached bathroom'],
+    facilityTimings: { 'Main gate':{open:'06:00',close:'23:00'}, Laundry:{open:'07:00',close:'21:00'}, Gym:{open:'06:00',close:'22:00'} },
+    foodOptions: {available:i%4!==3,type:'Vegetarian',breakfast:true,breakfastTime:'07:00–09:00',lunch:true,lunchTime:'12:00–14:00',dinner:true,dinnerTime:'19:00–21:00',carriage:false,items:['Idli','Dal','Vegetables','Curd'],weeklyMenu:{}},
+    policies: {quietHours:'10 PM – 7 AM',gateRestrictions:'Gate closes at 11 PM',smoking:'No smoking indoors',alcohol:'Not permitted',visitors:'Visitor approval required',checkoutNotice:'30 days',refundPeriod:'7 days',customRules:''},
+  }));
   const rooms = properties.slice(0, 3).flatMap((p, pi) => Array.from({ length: 20 }, (_, i) => ({ id: `demo-room-${pi}-${i}`, propertyId: p.id, floor: i < 10 ? 'First Floor' : 'Second Floor', number: `${i < 10 ? 1 : 2}${String(i % 10 + 1).padStart(2, '0')}`, beds: 2, rent: p.rent })));
+  const floors = properties.slice(0, 3).flatMap(p => ['First Floor', 'Second Floor'].map((name, i) => ({ id: `demo-floor-${p.id}-${i}`, propertyId: p.id, name })));
+  const beds: Bed[] = rooms.flatMap(room => {
+    const floor = floors.find(item => item.propertyId === room.propertyId && item.name === room.floor)!;
+    return Array.from({ length: room.beds }, (_, i) => ({
+      id: `demo-bed-${room.id}-${i + 1}`, propertyId: room.propertyId, floorId: floor.id, roomId: room.id,
+      number: i + 1, status: 'Available',
+    }));
+  });
   const first = ['Arjun', 'Aarav', 'Vihaan', 'Aditya', 'Sai', 'Rohan', 'Kiran', 'Nikhil', 'Ishaan', 'Varun', 'Ananya', 'Diya', 'Kavya', 'Meera', 'Sana', 'Priya'];
   const last = ['Kumar', 'Reddy', 'Sharma', 'Rao', 'Patel', 'Nair'];
   const tenants = Array.from({ length: 102 }, (_, i) => { const pi = Math.min(2, Math.floor(i / 32)); const room = rooms[pi * 20 + Math.floor(i % 32 / 2)]; return { id: `demo-t${i}`, name: `${pi === 2 ? ['Ananya','Diya','Kavya','Meera','Sana','Priya','Aditi','Nisha','Isha','Riya','Pooja','Sneha','Divya','Swati','Leela','Tara'][i % 16] : first[i % 16]} ${last[Math.floor(i / 16)] || 'Menon'}`, email: `resident${i + 1}@example.invalid`, propertyId: properties[pi].id, roomId: i < 96 ? room.id : '', bed: i < 96 ? i % 2 + 1 : 0, status: i < 96 ? 'Active' as const : i < 100 ? 'Pending' as const : 'Checked out' as const, joined: day(-90 - i), rent: i % 13 === 12 ? 350 : properties[pi].rent, deposit: 5000, daily: i % 13 === 12 }; });
   [tenants[0].roomId, tenants[26].roomId] = [tenants[26].roomId, tenants[0].roomId];
   [tenants[1].roomId, tenants[27].roomId] = [tenants[27].roomId, tenants[1].roomId];
+  for (const tenant of tenants.filter(item => item.status === 'Active')) {
+    const bed = beds.find(item => item.roomId === tenant.roomId && item.number === tenant.bed);
+    if (bed) bed.status = 'Occupied';
+  }
   const invoices = tenants.slice(0, 96).map((t, i) => ({ id: `demo-invoice-${i}`, tenantId: t.id, propertyId: t.propertyId, amount: t.daily ? 350 * 10 : t.rent, discount: i % 11 === 0 ? 250 : 0, due: day(i % 5 === 0 ? -5 : 5), start: day(-25), end: day(4), deadline: day(i % 5 === 0 ? -1 : 10) }));
   const payments = invoices.slice(0, 72).map((v, i) => ({ id: `demo-payment-${i}`, invoiceId: v.id, amount: i % 3 === 0 ? 2500 : v.amount - v.discount, method: ['Cash', 'UPI (simulated)', 'Bank transfer (simulated)'][i % 3], date: day(-i % 20), note: 'Sample rent collection' }));
   // A previous closed cycle preserves realistic invoice history without changing current balances.
@@ -67,5 +97,5 @@ export function seedDemo(role: DemoRole, now = new Date()): DemoState {
   for (const key of ['parcels','visitors','complaints','maintenance','checkout','transfers','stay-conversion']) records[key].forEach(r => {r.propertyId='demo-p0';});
   add('notifications', ['Rent reminder', 'Parcel received', 'Visitor approved', 'Complaint update', 'Community event', 'New joining request'], ['Unread', 'Read'], 'Open the related demo record for details.');
   records.notifications.forEach((r, i) => r.category = ['rent', 'parcels/demo-parcels-1', 'visitors/demo-visitors-1', 'complaints/demo-complaints-1', 'events/demo-events-0', role === 'owner' ? 'tenant-onboarding' : 'requests'][i]);
-  return {version: 1, role, created: day(), profile: {name: role === 'tenant' ? 'Arjun Kumar' : 'Ravi Kumar', email: role === 'tenant' ? 'arjun@example.invalid' : 'ravi@example.invalid', mobile: 'Not callable · demo contact', business: 'GreenNest Hospitality'}, properties, rooms, tenants, invoices, payments, expenses, records, saved: [], registrations: [], preferences: {theme: 'system', notifications: true, language: 'English', quickLinks: []}};
+  return {version: 1, role, created: day(), profile: {name: role === 'tenant' ? 'Arjun Kumar' : 'Ravi Kumar', email: role === 'tenant' ? 'arjun@example.invalid' : 'ravi@example.invalid', mobile: 'Not callable · demo contact', business: 'GreenNest Hospitality'}, properties, floors, rooms, beds, selectedPropertyId: '', tenants, invoices, payments, expenses, records, saved: [], registrations: [], preferences: {theme: 'system', notifications: true, language: 'English', quickLinks: []}, rentRequests: [], transferRequests: [], conversionRequests: []};
 }

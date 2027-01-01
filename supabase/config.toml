@@ -77,3 +77,11 @@ verify_jwt = true
 
 [functions.visitor-media]
 verify_jwt = false
+
+
+[functions.owner-identity-media]
+verify_jwt = false
+
+# Authenticated in the handler; service-only RPCs enforce deposit ownership.
+[functions.security-deposit-media]
+verify_jwt = false

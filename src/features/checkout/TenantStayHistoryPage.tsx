@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getStayHistory, listTenantCheckoutRequests, StayHistoryItem } from './checkoutApi';
@@ -11,15 +12,18 @@ export const TenantStayHistoryPage: React.FC = () => {
   const [stays, setStays] = useState<StayHistoryItem[]>([]);
   const [checkouts, setCheckouts] = useState<Record<string, unknown>[]>([]);
   const [retry, setRetry] = useState(0);
+  const [page,setPage]=useState(0);
+  const [total,setTotal]=useState(0);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
-    void Promise.all([getStayHistory(), listTenantCheckoutRequests()])
+    void Promise.all([getStayHistory(page*20,20), listTenantCheckoutRequests(page*20,20)])
       .then(([stayResult, checkoutResult]) => {
         if (!active) return;
         setStays(stayResult.items);
+        setTotal(Math.max(stayResult.totalCount,checkoutResult.totalCount));
         setCheckouts(checkoutResult.items);
       })
       .catch((reason: unknown) => {
@@ -29,7 +33,7 @@ export const TenantStayHistoryPage: React.FC = () => {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [retry]);
+  }, [retry,page]);
 
   return (
     <div className="tenant-stack pb-20">
@@ -58,6 +62,7 @@ export const TenantStayHistoryPage: React.FC = () => {
             {stay.property_removed_at && <p className="text-xs font-semibold text-amber-700">Property Removed</p>}
             {stay.administrative_checkout_reason && <p className="text-xs">Stay closed by the administrator because the property was removed. Stay type: {stay.stay_type}</p>}
             {stay.checkout_status && <p className="text-xs"><span className="text-[#64748B]">Checkout status:</span> {stay.checkout_status}</p>}
+            <Link className="tenant-secondary" to={`/tenant/security-deposit/${stay.id}`}>View Security Deposit &amp; Settlement Statement</Link>
             <TenantReviewEntryCard
               propertyId={stay.property_id}
               propertyName={stay.property_name}
@@ -72,6 +77,7 @@ export const TenantStayHistoryPage: React.FC = () => {
           </article>
         ))}
       </div>
+      <div className="on-pager"><button disabled={!page||loading} onClick={()=>setPage(p=>p-1)}>Previous</button><span>History page {page+1}</span><button disabled={loading||(page+1)*20>=total} onClick={()=>setPage(p=>p+1)}>Next</button></div>
       {checkouts.length > 0 && (
         <section className="tenant-panel">
           <h2 className="text-sm font-semibold">Checkout Requests</h2>

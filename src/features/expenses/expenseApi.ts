@@ -403,36 +403,6 @@ async function invokeExpenseMedia<T>(name: string, body: Record<string, unknown>
   return data as T;
 }
 
-async function compressExpenseImage(file: File): Promise<File> {
-  if (file.size <= 5 * 1024 * 1024) return file;
-  if (!file.type.startsWith('image/')) throw new Error('Choose a JPEG, PNG or WebP image.');
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight));
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale * (0.82 ** attempt)));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale * (0.82 ** attempt)));
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('The bill image could not be prepared.');
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      for (const quality of [0.9, 0.84, 0.78, 0.72]) {
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-        if (!blob) throw new Error('The bill image could not be compressed.');
-        if (blob.size <= 5 * 1024 * 1024) {
-          return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
-        }
-      }
-    }
-    throw new Error('The bill image could not be compressed below 5 MB.');
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 async function uploadWithProgress(url: string, file: File, onProgress?: (percent: number) => void) {
   await new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -460,9 +430,9 @@ export async function uploadExpenseBill(input: {
   onProgress?: (percent: number) => void;
 }): Promise<{ id: string; file: File }> {
   if (!isUuid(input.requestKey)) throw new Error('Invalid bill upload request key.');
-  const file = await compressExpenseImage(input.file);
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-    throw new Error('Choose a JPEG, PNG or WebP image.');
+  const file = input.file;
+  if (!['image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    throw new Error('The bill must be a compressed WebP image no larger than 5 MB.');
   }
   const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
   const sha256 = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');

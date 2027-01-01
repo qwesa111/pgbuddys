@@ -1,7 +1,17 @@
-const allowedOrigins = (Deno.env.get('PROPERTY_APP_ORIGINS') ?? '')
+const configuredOrigins = (Deno.env.get('PROPERTY_APP_ORIGINS') ?? '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+const allowedOrigins = [...new Set([
+  ...configuredOrigins,
+  'https://pgbuddy.vkishnu141.workers.dev',
+  'https://pgbuddys.vercel.app',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost',
+  'https://localhost',
+  'capacitor://localhost',
+])];
 
 export function isAllowedOrigin(origin: string | null): boolean {
   return origin === null || allowedOrigins.includes(origin);

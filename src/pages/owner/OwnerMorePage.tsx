@@ -9,6 +9,7 @@ import { ComplaintItem, StaffMember } from '../../types/pgfinder';
 import { supabase } from '../../lib/supabase';
 import { OwnerFoodMenuPage } from '../../features/properties/OwnerFoodMenuPage';
 import { listOwnerPropertySummaries } from '../../features/properties/propertyApi';
+import { OwnerIdentityAvatar } from '../../features/onboarding/OwnerIdentityAvatar';
 
 type Section = 'complaints' | 'food' | 'notices' | 'parcels' | 'staff' | 'subscription' | 'profile';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -576,10 +577,13 @@ export const OwnerMorePage: React.FC = () => {
       {section === 'profile' && (
         <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#374151] bg-white dark:bg-[#111827] p-4 space-y-3 text-xs">
           <div className="flex items-center justify-between">
-            <div>
-              <div className="text-sm font-semibold">{currentUser?.name}</div>
-              <div className="text-[#64748B]">
-                {currentUser?.email} · {currentUser?.mobile}
+            <div className="flex items-center gap-3">
+              <OwnerIdentityAvatar name={currentUser?.name || 'Owner'} size={44} />
+              <div>
+                <div className="text-sm font-semibold">{currentUser?.name}</div>
+                <div className="text-[#64748B]">
+                  {currentUser?.email} · {currentUser?.mobile}
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-2">

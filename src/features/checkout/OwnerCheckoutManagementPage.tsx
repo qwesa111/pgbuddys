@@ -1,9 +1,12 @@
+import { useNavigate } from 'react-router-dom';
+import { DepositSettlementSection } from '../security-deposits/DepositSettlementSection';
+import { depositRpc, refreshDeposits } from '../security-deposits/securityDepositApi';
+import type { Deduction } from '../security-deposits/securityDepositTypes';
 import React, { useEffect, useState } from 'react';
 import { listOwnerPropertySummaries } from '../properties/propertyApi';
 import type { PropertyRecord } from '../properties/propertyApi';
 import { indianDate } from '../onboarding/onboardingApi';
 import {
-  approveCheckoutRequest,
   CheckoutRequestRow,
   CheckoutStatus,
   getOwnerCheckoutDetails,
@@ -31,6 +34,11 @@ const money = (value: number | null | undefined) =>
   value == null || !Number.isFinite(value) ? 'Not available' : `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 export function OwnerCheckoutManagementPage() {
+  const navigate=useNavigate();
+  const [deductions,setDeductions]=useState<Deduction[]>([]);
+  const [unresolvedDeposit,setUnresolvedDeposit]=useState(false);
+  const [settleLater,setSettleLater]=useState(false);
+  const [refundAfterCheckout,setRefundAfterCheckout]=useState(false);
   const [properties, setProperties] = useState<PropertyRecord[]>([]);
   const [propertyError, setPropertyError] = useState('');
   const [propertyRetry, setPropertyRetry] = useState(0);
@@ -112,14 +120,16 @@ export function OwnerCheckoutManagementPage() {
     setPageNotice('');
     try {
       if (dialog === 'approve') {
-        const approval = await approveCheckoutRequest(selected.request.id, remarks, actionIdempotencyKey, actualCheckoutDate);
+        const approval = await depositRpc<{status:string;bedReleased:boolean}>('owner_checkout_with_deposit_v1',{p_request_id:selected.request.id,p_actual_checkout_date:actualCheckoutDate,p_owner_remarks:remarks||null,p_idempotency_key:actionIdempotencyKey,p_deductions:deductions,p_settle_later:settleLater});
         if (approval.status !== 'APPROVED' || approval.bedReleased !== true) {
           throw new Error('The server did not confirm checkout approval and bed release.');
         }
+        await refreshDeposits();
       } else if (dialog === 'reject') {
         const rejection = await rejectCheckoutRequest(selected.request.id, reason, remarks, actionIdempotencyKey);
         if (rejection.status !== 'REJECTED') throw new Error('The server did not confirm checkout rejection.');
       }
+      if(dialog==='approve'&&refundAfterCheckout)navigate(`/owner/security-deposits/${selected.request.stay_id}?refund=1`);
       setDialog(null);
       setActionIdempotencyKey('');
       setSelected(null);
@@ -195,7 +205,7 @@ export function OwnerCheckoutManagementPage() {
                 {selected.request.admin_resolution_reason && <p>Administrator resolution: {selected.request.admin_resolution_reason}</p>}
                 {selected.request.status === 'DISPUTED' && <p className="on-notice">The tenant escalated this request for administrator review. {selected.request.tenant_dispute_reason || ''}</p>}
                 {selected.request.status === 'PENDING' && <div className="on-actions">
-                  <button type="button" className="on-primary" onClick={() => { setActionError(''); setActualCheckoutDate(indianDate()); setActionIdempotencyKey(crypto.randomUUID()); setDialog('approve'); }}>Approve</button>
+                  <button type="button" className="on-primary" onClick={() => { setActionError(''); setActualCheckoutDate(indianDate()); setActionIdempotencyKey(crypto.randomUUID()); setDeductions([]);setRefundAfterCheckout(false);setSettleLater(false);setUnresolvedDeposit(false);setDialog('approve'); }}>Approve</button>
                   <button type="button" onClick={() => { setActionError(''); setActionIdempotencyKey(crypto.randomUUID()); setDialog('reject'); }}>Reject</button>
                 </div>}
               </>}
@@ -203,15 +213,19 @@ export function OwnerCheckoutManagementPage() {
       </div>}
 
       {dialog && selected && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
-        <section className="on-panel w-full max-w-lg" role="dialog" aria-modal="true" aria-labelledby="checkout-action-title">
+        <section className="on-panel w-full max-w-lg max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="checkout-action-title">
           <h2 id="checkout-action-title">{dialog === 'approve' ? 'Approve checkout?' : 'Reject checkout?'}</h2>
           <p>{dialog === 'approve' ? 'This ends the active stay, closes future billing, and releases the assigned bed. Previously issued invoices, payments, allocations and receipts are preserved; backdating does not recalculate them.' : 'The tenant will see the rejection reason.'}</p>
           {dialog === 'approve' && <label>Actual checkout date (India business date)<input type="date" min={String(selected.stay?.joining_date||'')} max={indianDate()} value={actualCheckoutDate} onChange={(event)=>setActualCheckoutDate(event.target.value)} /></label>}
+          {dialog === 'approve' && <><DepositSettlementSection stayId={selected.request.stay_id} deductions={deductions} onChange={setDeductions} disabled={actionBusy} onUnresolvedChange={setUnresolvedDeposit}/>
+            {unresolvedDeposit && <label className="on-notice"><input type="checkbox" checked={settleLater} disabled={actionBusy} onChange={e=>{setSettleLater(e.target.checked); if(e.target.checked)setDeductions([]);}}/> Defer settlement for unresolved historical or unknown deposit balance</label>}
+            {!unresolvedDeposit && settleLater && <p role="alert" className="on-error">Settlement later is unavailable for a reconciled deposit.</p>}
+            <label>Refund action<select value={refundAfterCheckout?'NOW':'LATER'} onChange={e=>setRefundAfterCheckout(e.target.value==='NOW')} disabled={actionBusy || settleLater}><option value="LATER">Refund Later</option><option value="NOW">Record Refund after approval</option></select></label></>}
           {dialog === 'reject' && <label>Required rejection reason<textarea required minLength={3} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></label>}
           <label>Owner remarks (optional)<textarea maxLength={2000} value={remarks} onChange={(event) => setRemarks(event.target.value)} /></label>
-          {dialog === 'approve' && actualCheckoutDate < indianDate() && <p className="on-notice">Backdated checkout requires owner remarks explaining the date. Occupancy is released now; final-period proration and deposit settlement are not calculated automatically.</p>}
+          {dialog === 'approve' && actualCheckoutDate < indianDate() && <p className="on-notice">Backdated checkout requires owner remarks explaining the date. Occupancy is released now; final-period rent proration is not calculated automatically. The deposit settlement below is approved with checkout.</p>}
           {actionError && <p className="on-error" role="alert">{actionError}</p>}
-          <div className="on-actions"><button type="button" disabled={actionBusy || (dialog === 'reject' && reason.trim().length < 3) || (dialog === 'approve' && (!actualCheckoutDate || (actualCheckoutDate < indianDate() && remarks.trim().length < 3)))} onClick={() => void runAction()}>{actionBusy ? 'Saving...' : 'Confirm'}</button><button type="button" disabled={actionBusy} onClick={() => {setDialog(null);setActionIdempotencyKey('');}}>Cancel</button></div>
+          <div className="on-actions"><button type="button" disabled={actionBusy || (dialog === 'reject' && reason.trim().length < 3) || (dialog === 'approve' && (!actualCheckoutDate || (actualCheckoutDate < indianDate() && remarks.trim().length < 3) || (unresolvedDeposit && !settleLater)))} onClick={() => void runAction()}>{actionBusy ? 'Saving...' : 'Confirm'}</button><button type="button" disabled={actionBusy} onClick={() => {setDialog(null);setActionIdempotencyKey('');}}>Cancel</button></div>
         </section>
       </div>}
     </div>

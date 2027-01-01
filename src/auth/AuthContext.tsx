@@ -2,9 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { Capacitor } from '@capacitor/core';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { tenantPhotoCache } from '../lib/tenantPhotoCache';
 import { offerLoginLocation, markOAuthLocationIntent, acceptOAuthLocationReturn, clearLoginCandidate } from '../features/governance/loginLocationLifecycle';
 import { discardLoginLocations } from '../features/governance/loginLocationQueue';
 import { clearSessionQueryCache } from '../lib/queryClient';
+import { clearOwnerIdentityPrivateMediaCache } from '../features/onboarding/ownerIdentityApi';
 import type { UserRole } from '../types/pgfinder';
 import { clearWebsiteOAuthIntent, saveWebsiteOAuthIntent, websiteOAuthCallback, type WebsiteOAuthIntent } from './websiteOAuth';
 
@@ -26,6 +28,7 @@ export interface AuthProfile {
   city: string | null;
   preferred_language: 'en' | 'te' | 'hi';
   avatar_url: string | null;
+  avatar_media_id: string | null;
   registration_status: RegistrationStatus;
   account_status: AccountStatus;
   created_at: string;
@@ -93,6 +96,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
   const stateRequestId = useRef(0);
   const activeUserId = useRef<string | null>(null);
+  const activePhotoId = useRef<string | null>(null);
+  const loadedUserId = useRef<string | null>(null);
   const googleProviderAuthenticated = Boolean(
     user?.identities?.some((identity) => identity.provider === 'google')
     || user?.app_metadata?.provider === 'google'
@@ -115,9 +120,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const fetchAuthoritativeState = useCallback(async (authUser: User | null) => {
+  const fetchAuthoritativeState = useCallback(async (authUser: Pick<User, 'id'> | null, background = false) => {
     const requestId = ++stateRequestId.current;
     if (!authUser) {
+      loadedUserId.current = null;
       setProfile(null);
       setRole(null);
       setAssuranceLevel(null);
@@ -125,7 +131,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProfileLoading(false);
       return;
     }
-    setProfileLoading(true);
+    // Initial loads and explicit recovery still block the guard; refreshing a
+    // loaded account must not unmount pages whose mount effect calls us.
+    if (!background || loadedUserId.current !== authUser.id) setProfileLoading(true);
     setProfileLoadError(null);
     try {
       const [profileResult, roleResult, assuranceResult] = await Promise.all([
@@ -134,7 +142,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
       ]);
       if (requestId !== stateRequestId.current) return;
-      setProfile(profileResult.error ? null : (profileResult.data as AuthProfile | null));
+      loadedUserId.current = profileResult.error || roleResult.error ? null : authUser.id;
+      const nextProfile = profileResult.error ? null : (profileResult.data as AuthProfile | null);
+      if (!profileResult.error) {
+        const nextPhotoId = nextProfile?.avatar_media_id ?? null;
+        if (activePhotoId.current && activePhotoId.current !== nextPhotoId) {
+          tenantPhotoCache.invalidate(activePhotoId.current);
+        }
+        activePhotoId.current = nextPhotoId;
+      }
+      setProfile(nextProfile);
       const dbRole = roleResult.error ? null : roleResult.data?.role;
       setRole(dbRole === 'OWNER' ? 'PG_OWNER' : dbRole === 'TENANT' ? 'TENANT' : dbRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : null);
       setAssuranceLevel(assuranceResult.error ? null : assuranceResult.data.currentLevel);
@@ -142,6 +159,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       else if (roleResult.error) setProfileLoadError(roleResult.error.message);
     } catch {
       if (requestId === stateRequestId.current) {
+        loadedUserId.current = null;
         setProfile(null);
         setRole(null);
         setProfileLoadError('Unable to load your account details. Please retry.');
@@ -191,6 +209,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextUserId = nextUser?.id ?? null;
       const identityChanged = nextUserId !== activeUserId.current;
       if (identityChanged) {
+        tenantPhotoCache.setScope(null);
+        clearOwnerIdentityPrivateMediaCache();
+        activePhotoId.current = null;
+        loadedUserId.current = null;
         const previous = activeUserId.current;
         if (previous) { clearLoginCandidate(); void discardLoginLocations(previous).catch(() => undefined); }
         stateRequestId.current += 1;
@@ -296,9 +318,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return authOperationError(error);
   };
 
-  const refreshProfile = async () => {
-    await fetchAuthoritativeState(user);
-  };
+  const refreshProfile = useCallback(async () => {
+    const id = activeUserId.current;
+    await fetchAuthoritativeState(id ? { id } : null, true);
+  }, [fetchAuthoritativeState]);
 
   const signOut = async () => {
     const expectedUserId = user?.id ?? activeUserId.current;
@@ -400,6 +423,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     await clearSessionQueryCache();
+    tenantPhotoCache.setScope(null);
+    clearOwnerIdentityPrivateMediaCache();
     setSession(null);
     setUser(null);
     setProfile(null);

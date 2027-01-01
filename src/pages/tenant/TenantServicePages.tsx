@@ -44,10 +44,12 @@ export function TenantAccountPage(){
   const languageLabels:Record<TenantLanguage,string>={en:'English',te:'తెలుగు',hi:'हिन्दी'};
   const displayName=profile?.full_name?.trim()||(typeof user?.user_metadata?.full_name==='string'?user.user_metadata.full_name.trim():'')||'Tenant';
   const avatarUrl=profile?.avatar_url?.startsWith('https://')?profile.avatar_url:'';
+  const profilePhotoId=profile?.avatar_media_id||photo.mediaId;
   const latestRequest=requests.data?.items.slice().sort((first,second)=>second.createdAt.localeCompare(first.createdAt))[0]||null;
 
   useEffect(()=>{
-    const refreshWhenVisible=()=>{if(document.visibilityState==='visible')setRefreshRevision(value=>value+1);};
+    void refreshProfile();
+    const refreshWhenVisible=()=>{if(document.visibilityState==='visible'){setRefreshRevision(value=>value+1);void refreshProfile();}};
     window.addEventListener('focus',refreshWhenVisible);
     document.addEventListener('visibilitychange',refreshWhenVisible);
     window.addEventListener('tenant-allocation-updated',refreshWhenVisible);
@@ -56,7 +58,7 @@ export function TenantAccountPage(){
       document.removeEventListener('visibilitychange',refreshWhenVisible);
       window.removeEventListener('tenant-allocation-updated',refreshWhenVisible);
     };
-  },[]);
+  },[refreshProfile]);
 
   useEffect(()=>{
     if(!user?.id)return;
@@ -88,7 +90,7 @@ export function TenantAccountPage(){
     setPhoto({mediaId:null,loading:true,error:''});
     void onboardingRead<OnboardingDetail>('tenant_onboarding_detail_v1',{p_id:onboardingId})
       .then(detail=>{
-        if(active)setPhoto({mediaId:detail.media.find(item=>item.category==='PHOTO'&&item.status==='VERIFIED')?.id||null,loading:false,error:''});
+        if(active)setPhoto({mediaId:detail.status==='APPROVED'?detail.media.find(item=>item.category==='PHOTO'&&item.status==='VERIFIED')?.id||null:null,loading:false,error:''});
       })
       .catch(error=>{
         if(active)setPhoto({mediaId:null,loading:false,error:error instanceof Error?error.message:'Profile photo could not be loaded.'});
@@ -118,8 +120,8 @@ export function TenantAccountPage(){
           <div className="tenant-profile-person">
             {profileLoading
               ? <span className="tenant-profile-avatar-skeleton" aria-label="Loading profile photo"/>
-              : photo.mediaId
-                ? <TenantAvatar mediaId={photo.mediaId} name={displayName} size={76}/>
+              : profilePhotoId
+                ? <TenantAvatar mediaId={profilePhotoId} name={displayName} size={76}/>
                 : avatarUrl&&failedAvatar!==avatarUrl
                   ? <span className="tenant-profile-avatar"><img src={avatarUrl} alt="" onError={()=>setFailedAvatar(avatarUrl)}/></span>
                   : <TenantAvatar mediaId={null} name={displayName} size={76}/>}
@@ -129,7 +131,7 @@ export function TenantAccountPage(){
             </div>
           </div>
           {profileLoadError?<p className="tenant-profile-error" role="alert">{profileLoadError}<button type="button" onClick={()=>void refreshProfile()}>Retry</button></p>:null}
-          {!profileLoading&&photo.error&&!avatarUrl?<p className="tenant-profile-muted" role="status">Profile photo unavailable; showing your initials.</p>:null}
+          {!profileLoading&&photo.error&&!profilePhotoId&&!avatarUrl?<p className="tenant-profile-muted" role="status">Profile photo unavailable; showing your initials.</p>:null}
           {photo.loading?<span className="tenant-profile-photo-status" role="status">Loading your photo…</span>:null}
           {stay.error&&!profileLoadError?<span className="tenant-profile-muted" role="status">Stay details are temporarily unavailable.</span>:null}
         </HomeSection>

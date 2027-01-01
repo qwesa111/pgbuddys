@@ -39,6 +39,7 @@ import { useTheme } from '../context/ThemeContext';
 import { ThemeSwitch, ModalSheet } from '../components/ui/Primitives';
 import { UserRole } from '../types/pgfinder';
 import { AnimatedPage, Skeleton, SplitBlurText } from '../components/ui/AnimationAndSkeleton';
+import { OwnerIdentityAvatar } from '../features/onboarding/OwnerIdentityAvatar';
 
 interface NavItem {
   label: string;
@@ -80,6 +81,7 @@ const OWNER_SIDEBAR: NavItem[] = [
   { group: 'Main', label: 'Properties', to: '/owner/properties', icon: <Building2 className="w-4 h-4" /> },
   { group: 'Main', label: 'Tenants', to: '/owner/tenants', icon: <Users className="w-4 h-4" /> },
   { group: 'Main', label: 'Finance', to: '/owner/finance', icon: <Wallet className="w-4 h-4" /> },
+  { group: 'Main', label: 'Security Deposits', to: '/owner/security-deposits', icon: <Wallet className="w-4 h-4" /> },
   { group: 'Management', label: 'Guest Passes', to: '/owner/visitor-management', icon: <QrCode className="w-4 h-4" /> },
   { group: 'Management', label: 'Daily Operations', to: '/owner/maintenance', icon: <ClipboardCheck className="w-4 h-4" /> },
   { group: 'Management', label: 'Analytics', to: '/owner/tracking-analytics', icon: <Activity className="w-4 h-4" /> },
@@ -206,11 +208,14 @@ export const DashboardShell: React.FC<{ role: UserRole }> = ({ role }) => {
         {role === 'PG_OWNER' ? (
           <div className={`owner-shell-header-content ${ownerHome || ownerFoodMenuScreen || ownerPropertyScreen || ownerOnboardingScreen ? `od-home-header ${ownerPropertyScreen ? 'op-shell-header' : ''} ${ownerOnboardingScreen ? 'owner-onboarding-header' : ''}` : ownerInventoryScreen ? 'owner-inventory-header' : ownerProfile ? 'od-profile-header' : ownerComplaintsScreen ? 'owner-complaints-header' : 'od-page-header'}`}>
             {ownerHome ? (
-              <h1 className="od-header-greeting">
-                {profileLoading
-                  ? <span role="status" aria-label="Loading owner name"><Skeleton className="h-5 w-32 max-w-full" /></span>
-                  : <HomeText key={ownerName}>{ownerName ? `Hi, ${ownerName}` : 'Hi'}</HomeText>}
-              </h1>
+              <>
+                {role === 'PG_OWNER' && <OwnerIdentityAvatar name={ownerName} size={42} refreshKey={location.pathname} className="od-header-owner-avatar" />}
+                <h1 className="od-header-greeting">
+                  {profileLoading
+                    ? <span role="status" aria-label="Loading owner name"><Skeleton className="h-5 w-32 max-w-full" /></span>
+                    : <HomeText key={ownerName}>{ownerName ? `Hi, ${ownerName}` : 'Hi'}</HomeText>}
+                </h1>
+              </>
             ) : ownerPropertyScreen ? (
               <div className="op-header-title">{ownerPropertyDetail && <button type="button" onClick={() => navigate('/owner/properties', { replace: true })} aria-label="Back"><ChevronLeft size={22} /></button>}<h1><HomeText>{ownerPropertyDetail ? 'Property Details' : 'My Properties'}</HomeText></h1></div>
             ) : ownerOnboardingScreen ? (
@@ -305,12 +310,17 @@ export const DashboardShell: React.FC<{ role: UserRole }> = ({ role }) => {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <aside className={`hidden lg:flex ${role === 'PG_OWNER' ? 'w-64' : 'w-60'} shrink-0 flex-col border-r border-[#E2E8F0] dark:border-[#374151] bg-white dark:bg-[#111827] overflow-y-auto p-3`}>
           <div className="mb-3 px-2 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#1F2937]/60 border border-[#E2E8F0] dark:border-[#374151]">
-            <div className="text-xs font-semibold text-[#111827] dark:text-[#F9FAFB] truncate">
-              {currentUser?.name || 'Demo User'}
-            </div>
-            <div className="text-[11px] text-[#64748B] dark:text-[#9CA3AF] truncate flex items-center gap-1 mt-0.5">
-              <MapPin className="w-3 h-3 shrink-0" />
-              <span>{currentUser?.city || 'Bengaluru'}</span>
+            <div className="flex items-center gap-2.5">
+              {role === 'PG_OWNER' && <OwnerIdentityAvatar name={ownerName} size={38} refreshKey={location.pathname} />}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#111827] dark:text-[#F9FAFB] truncate">
+                  {ownerName || currentUser?.name || 'Demo User'}
+                </div>
+                <div className="text-[11px] text-[#64748B] dark:text-[#9CA3AF] truncate flex items-center gap-1 mt-0.5">
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span>{currentUser?.city || 'Bengaluru'}</span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -399,7 +409,9 @@ export const DashboardShell: React.FC<{ role: UserRole }> = ({ role }) => {
                 <span className={`flex h-8 w-10 items-center justify-center rounded-xl transition-colors ${
                   active ? 'bg-[#D1FAE5] dark:bg-[#064E3B]' : ''
                 }`}>
-                  {tab.icon}
+                  {role === 'PG_OWNER' && tab.to === '/owner/profile'
+                    ? <OwnerIdentityAvatar name={ownerName} size={32} refreshKey={location.pathname} />
+                    : tab.icon}
                 </span>
                 <span className="text-[10px] font-medium tracking-tight mt-0.5 truncate max-w-full">
                   {tab.label}

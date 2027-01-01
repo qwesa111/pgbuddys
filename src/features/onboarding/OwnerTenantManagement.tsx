@@ -1,3 +1,5 @@
+import { OnboardingDepositPrompt } from '../security-deposits/OnboardingDepositPrompt';
+import { TenantSecurityDepositCard } from '../security-deposits/DepositSummary';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -688,6 +690,7 @@ function OwnerManualTenantPage() {
 }
 
 export function OwnerTenantDetailPage() {
+  const [depositPrompt,setDepositPrompt]=useState(false);
   const { onboardingId = '' } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -855,6 +858,7 @@ export function OwnerTenantDetailPage() {
                 key={`${detail.id}:${detail.proposal_version}`}
                 detail={detail}
                 onDone={(status) => {
+                  if(status==='APPROVED')setDepositPrompt(true);
                   setNotice(status === 'APPROVED'
                     ? 'Tenant approved and bed allocated.'
                     : 'Changed terms sent to the tenant. No bed has been allocated.');
@@ -924,6 +928,8 @@ export function OwnerTenantDetailPage() {
           </HomeSection>
         )}
 
+        {depositPrompt&&<OnboardingDepositPrompt onboardingId={onboardingId} onClose={()=>setDepositPrompt(false)}/>}
+        {detail.stay&&<TenantSecurityDepositCard stayId={detail.stay.id} owner/>}
         <OwnerTenantActionSheet
           preview={actionPreview}
           onClose={() => setActionPreview(null)}

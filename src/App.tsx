@@ -1,4 +1,6 @@
 import { TransferRequests, TransferRequestDetail } from './features/transfers/TransferRequests';
+const SecurityDepositsPage = lazy(() => import('./features/security-deposits/SecurityDepositsPage').then(m => ({ default: m.SecurityDepositsPage })));
+const SecurityDepositDetailsPage = lazy(() => import('./features/security-deposits/SecurityDepositDetailsPage').then(m => ({ default: m.SecurityDepositDetailsPage })));
 import { TenantNavigationTracker } from './features/onboarding/tenantDetailNavigation';
 import React, { lazy, Suspense } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -128,6 +130,7 @@ export default function App() {
               <Route path="events" element={<ConnectEventsPage />} />
               <Route path="local" element={<LocalServicesPage />} />
               <Route path="my-pg" element={<TenantMyPgPage />} />
+              <Route path="security-deposit/:stayId" element={<SecurityDepositDetailsPage tenant />} />
               <Route path="food-menu" element={<TenantFoodMenuPage />} />
               <Route path="rent" element={<TenantRentPage />} />
               <Route path="complaints" element={<TenantComplaintsPage />} />
@@ -191,6 +194,8 @@ export default function App() {
               <Route path="tenant-onboarding/add" element={<OwnerTenantManagementPage />} />
               <Route path="tenant-onboarding/:onboardingId" element={<OwnerTenantDetailPage />} />
               <Route path="finance" element={<OwnerFinancePage />} />
+              <Route path="security-deposits" element={<SecurityDepositsPage />} />
+              <Route path="security-deposits/:stayId" element={<SecurityDepositDetailsPage />} />
               <Route path="payment-history" element={<OwnerPaymentHistoryPage />} />
               <Route path="rent/tenants/:stayId" element={<RentTenantDetailsPage />} />
               <Route path="expenses" element={<OwnerFinancePage />} />

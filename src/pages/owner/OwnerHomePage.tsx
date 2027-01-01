@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { BedDouble, Building2, ChevronRight, Coins, LayoutGrid, Plus, Settings2, Users, Wallet } from 'lucide-react';
 import { usePGFinder } from '../../context/PGFinderContext';
@@ -14,6 +14,8 @@ import { AnimatedProgressBar, Skeleton } from '../../components/ui/AnimationAndS
 import { LoadState, PropertyPicker, QuickLinks, scopedRoute, type PropertyPickerInfo } from './OwnerDashboardShared';
 import { readSelection } from './dashboardPreferences';
 import { useOwnerDashboard } from './useOwnerDashboard';
+import { getOwnerIdentity } from '../../features/onboarding/ownerIdentityApi';
+import { ModalSheet } from '../../components/ui/Primitives';
 
 type PropertyInfoState = PropertyPickerInfo & { loading: boolean };
 
@@ -44,6 +46,21 @@ export const OwnerDashboardPage: React.FC = () => {
   const [propertyInfo, setPropertyInfo] = useState<PropertyInfoState | null>(null);
   const [propertyInfoRetry, setPropertyInfoRetry] = useState(0);
   const propertyId = data.selected?.id;
+  const [identityPopup, setIdentityPopup] = useState(false);
+  const identityPopupChecked = useRef(false);
+
+  useEffect(() => {
+    if (identityPopupChecked.current || data.loading || data.demo || !data.ownerId) return;
+    identityPopupChecked.current = true;
+    void getOwnerIdentity().then((identity) => {
+      if (identity.effectiveApprovedVerification?.status !== 'APPROVED') setIdentityPopup(true);
+    }).catch(() => undefined);
+  }, [data.demo, data.loading, data.ownerId]);
+
+  const continueIdentity = () => {
+    setIdentityPopup(false);
+    navigate('/owner/profile');
+  };
 
   useEffect(() => {
     const refresh = () => {
@@ -242,6 +259,22 @@ export const OwnerDashboardPage: React.FC = () => {
 
   return (
     <HomeEntranceContext.Provider value={enteredAt}>
+      <ModalSheet open={identityPopup} onClose={() => setIdentityPopup(false)} title="Complete Your Profile"
+        subtitle="Complete your identity verification to start adding and managing your PG properties on PGBuddy."
+        maxWidth="max-w-md">
+        <div className="space-y-4 text-sm">
+          <ul className="space-y-2">
+            <li>• Complete personal information</li>
+            <li>• Upload your photograph</li>
+            <li>• Upload government ID</li>
+            <li>• Get verified by our team</li>
+          </ul>
+          <div className="flex gap-2">
+            <button type="button" onClick={continueIdentity} className="min-h-11 flex-1 rounded-xl bg-[#047857] px-4 font-semibold text-white">Continue</button>
+            <button type="button" onClick={() => setIdentityPopup(false)} className="min-h-11 flex-1 rounded-xl border border-[#D1D5DB] px-4 font-semibold">Not Now</button>
+          </div>
+        </div>
+      </ModalSheet>
       <div className="od-page od-home-page">
         {saved && <div role="status" className="od-toast"><strong>Dashboard updated successfully!</strong><p>Your quick links have been saved.</p></div>}
         {data.loading ? <div role="status" aria-label="Loading dashboard" className="od-dashboard-loading">
@@ -298,6 +331,7 @@ export const OwnerDashboardPage: React.FC = () => {
                 {currentExpenseError && <button className="od-summary-retry" type="button" onClick={() => setExpenseRetry((value) => value + 1)}>Retry expense summary</button>}
               </HomeSection>
             </div>
+            <Link className="od-outline" to={scopedRoute('/owner/security-deposits', propertyId)}>Security Deposits</Link>
             <HomeSection key={`inventory-${propertyId}`} delay={1050}>
               {currentInventoryError || data.demo
                 ? <div role="alert" className="od-panel">{currentInventoryError || 'Sign in to view live occupancy.'} {!data.demo && <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button>}</div>

@@ -1,3 +1,4 @@
+import { TenantSecurityDepositCard } from '../security-deposits/DepositSummary';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -354,6 +355,7 @@ export function RentTenantDetailsPage({
           <button type="button" aria-label="Close" onClick={closeSidebar}><X size={20} /></button>
         </header>
         <div className="rent-details-scroll">
+            <TenantSecurityDepositCard stayId={stayId} owner/>
           <p role="alert" className="rent-details-error">{error || 'Tenant details could not be loaded.'}</p>
           <button type="button" onClick={() => setRefresh((value) => value + 1)} className="rent-details-primary">Retry</button>
         </div>

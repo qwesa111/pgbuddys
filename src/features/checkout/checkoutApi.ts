@@ -3,7 +3,7 @@ import { queryClient } from '../../lib/queryClient';
 
 export async function refreshCheckoutData() {
   await queryClient.invalidateQueries({
-    predicate: (query) => ['onboarding', 'property', 'rent', 'inventory', 'tenant-stay'].includes(String(query.queryKey[0])),
+    predicate: (query) => ['onboarding', 'property', 'rent', 'inventory', 'tenant-stay', 'security-deposits'].includes(String(query.queryKey[0])),
   });
   window.dispatchEvent(new Event('tenant-allocation-updated'));
 }

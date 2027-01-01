@@ -4,7 +4,7 @@ import { getCurrentRentDiscount } from '../../utils/formatters';
 
 export interface TermsInput { joiningDate: string; stayType: 'MONTHLY' | 'DAILY'; days?: number; agreedRent?: string | null }
 export interface Terms extends TermsInput { bedId: string; bedLabel: string; roomId: string; roomNumber: string; floorId: string; floorName: string; sharingId: string; sharingName: string; baseRent: string; agreedRent: string; discount: string; discountPercent: string; deposit: string | null; totalRent: string; plannedCheckout: string | null; pricingSource: string }
-export interface MediaItem { id: string; category: 'DOCUMENT' | 'PHOTO'; documentType: string | null; description?: string; status: string; filename: string; mime: string }
+export interface MediaItem { id: string; category: 'DOCUMENT' | 'PHOTO'; documentType: string | null; description?: string; status: string; filename: string; mime: string; finalizationExpiresAt?: string | null }
 export interface CurrentStayRent { base_rent: number; agreed_rent: number; discount: number; stay_type: 'MONTHLY' | 'DAILY'; updated_at: string }
 export interface OnboardingDetail { id: string; property_id: string; propertyName: string; source: 'MANUAL' | 'QR'; status: string; user_id: string | null; full_name: string; email: string; mobile: string; alternate_mobile: string | null; joining_date: string; stay_type: 'MONTHLY' | 'DAILY'; days: number | null; requested_terms: Terms | null; proposed_terms: Terms | null; proposal_version: number; accepted_version: number | null; consent_at: string | null; rejection_reason: string | null; submitted_at: string | null; created_at: string; media: MediaItem[]; history: Array<{ event: string; created_at: string; detail: Record<string, unknown> }>; stay: (CurrentStayRent & { id: string; terms: Terms; status: string }) | null }
 export interface OnboardingRow { id: string; stayId: string | null; fullName: string; mobile: string; propertyName: string; propertyId: string; status: string; source: string; joiningDate: string; stayType: string; currentStayType?: 'MONTHLY' | 'DAILY' | null; baseRent?: number | null; agreedRent?: number | null; discount?: number | null; stayUpdatedAt?: string | null; submittedAt: string; createdAt: string; terms: Terms | null; stayStatus: string | null; accountStatus: string }
@@ -119,19 +119,70 @@ export async function tenantMedia<T>(name: string, body: Record<string, unknown>
   }
   return data as T;
 }
-export async function uploadTenantMedia(id: string, key: string, file: File, metadata: { category: 'DOCUMENT' | 'PHOTO'; documentType?: string; description?: string; captureSource?: 'CAMERA' | 'UPLOAD' }, onProgress: (percent: number) => void, onReserved: (id: string) => void): Promise<string> {
+export async function uploadTenantMedia(
+  id: string,
+  key: string,
+  file: File,
+  metadata: { category: 'DOCUMENT' | 'PHOTO'; documentType?: string; description?: string; captureSource?: 'CAMERA' | 'UPLOAD'; replacesMediaId?: string },
+  onProgress: (percent: number) => void,
+  onReserved: (id: string) => void,
+  onFinalizing: (value: boolean) => void,
+): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
   const sha256 = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
-  const result = await tenantMedia<{ id: string; url?: string; verified?: boolean }>('tenant-media-upload-url', { onboardingId: id, requestKey: key, filename: file.name, mime: file.type, bytes: file.size, sha256, ...metadata });
+  const result = await tenantMedia<{ id: string; url?: string; verified?: boolean; pending?: boolean }>(
+    'tenant-media-upload-url',
+    { onboardingId: id, requestKey: key, filename: file.name, mime: file.type, bytes: file.size, sha256, ...metadata, replacesMediaId: metadata.replacesMediaId ?? null },
+  );
   onReserved(result.id);
-  if (!result.verified) {
-    if (result.url) await new Promise<void>((resolve, reject) => {
-      const xhr = new XMLHttpRequest(); xhr.open('PUT', result.url!); xhr.setRequestHeader('Content-Type', file.type); xhr.timeout = 120000;
-      xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 90)); };
-      xhr.onerror = () => reject(new Error('Upload failed. Check your connection and retry.')); xhr.ontimeout = () => reject(new Error('Upload timed out. Retry this file.'));
-      xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error('Private upload failed. Retry or replace this file.')); xhr.send(file);
-    });
-    await tenantMedia('tenant-media-confirm', { mediaId: result.id });
+  if (result.verified) {
+    onFinalizing(false);
+    onProgress(100);
+    await refreshOnboarding();
+    return result.id;
   }
-  onProgress(100); await refreshOnboarding(); return result.id;
+  const confirm = async () => {
+    onFinalizing(true);
+    let confirmation: { verified?: boolean; pending?: boolean };
+    try {
+      confirmation = await tenantMedia<{ verified?: boolean; pending?: boolean }>(
+        'tenant-media-confirm',
+        { mediaId: result.id },
+      );
+    } catch (error) {
+      onFinalizing(true);
+      throw error;
+    }
+    if (confirmation.pending) throw new Error('Upload confirmation is still in progress. Retry shortly.');
+    if (!confirmation.verified) {
+      onFinalizing(false);
+      throw new Error('Upload confirmation was not completed. Retry this file.');
+    }
+    onFinalizing(false);
+  };
+  if (result.pending) {
+    await confirm();
+  } else {
+    onFinalizing(false);
+    if (!result.url) throw new Error('Upload reservation did not provide a secure upload URL.');
+    await new Promise<void>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', result.url!);
+      xhr.setRequestHeader('Content-Type', file.type);
+      xhr.timeout = 120000;
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 90));
+      };
+      xhr.onerror = () => reject(new Error('Upload failed. Check your connection and retry.'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out. Retry this file.'));
+      xhr.onload = () => xhr.status >= 200 && xhr.status < 300
+        ? resolve()
+        : reject(new Error('Private upload failed. Retry or replace this file.'));
+      xhr.send(file);
+    });
+    await confirm();
+  }
+  onProgress(100);
+  await refreshOnboarding();
+  return result.id;
 }
