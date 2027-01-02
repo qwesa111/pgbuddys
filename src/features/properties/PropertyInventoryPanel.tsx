@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   BedDouble, CheckCircle2, Lock, Wrench, CirclePause,
-  Plus, ChevronDown, AlertTriangle, DoorOpen, Layers3,
+  Plus, ChevronDown, AlertTriangle, DoorOpen, Layers3, Pencil, Eye, Archive,
 } from 'lucide-react';
-import { AnimatedCounter, SkeletonCard } from '../../components/ui/AnimationAndSkeleton';
+import { AnimatedCounter, AnimatedSection, Skeleton, SkeletonCard } from '../../components/ui/AnimationAndSkeleton';
 import { FullScreenActionPage } from '../../components/ui/FullScreenActionPage';
 import {
   inventoryPage, inventorySummary, inventoryWrite,
@@ -47,6 +47,38 @@ function InventoryLoadingCards({ count = 3 }: { count?: number }) {
 type Tab = 'overview' | 'inventory' | 'rent';
 type InventorySection = InventoryKind;
 
+function AnimatedOccupancyRing({ value }: { value: number }) {
+  const [display, setDisplay] = useState(0);
+  const displayRef = useRef(0);
+  useEffect(() => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setDisplay(value);
+      displayRef.current = value;
+      return;
+    }
+    const start = displayRef.current;
+    const startedAt = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startedAt) / 1100);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = start + (value - start) * eased;
+      displayRef.current = next;
+      setDisplay(next);
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return (
+    <div className="inventory-overview-ring"
+      style={{ background: `conic-gradient(#087f23 ${display * 3.6}deg,#e2e8f0 0)` }}>
+      <span><strong>{display.toFixed(2)}%</strong></span>
+    </div>
+  );
+}
+
 // ─── OverviewTab ──────────────────────────────────────────────────────────────
 function OverviewTab({
   summary, visualization,
@@ -66,20 +98,26 @@ function OverviewTab({
     <div className="space-y-4">
       {summary && (
         <>
-          <div className="inventory-overview-grid">
-            {cards.map((c) => (
+          <AnimatedSection delay={160} className="inventory-overview-row">
+            {cards.slice(0,3).map((c) => (
+              <div key={c.label} className={`inventory-overview-card tone-${c.tone}`}>
+                <span className="inventory-overview-icon">{c.icon}</span>
+                <div><p>{c.label}</p><strong><AnimatedCounter value={c.value} /></strong></div>
+              </div>
+            ))}
+          </AnimatedSection>
+          <AnimatedSection delay={240} className="inventory-overview-row">
+            {cards.slice(3).map((c) => (
               <div key={c.label} className={`inventory-overview-card tone-${c.tone}`}>
                 <span className="inventory-overview-icon">{c.icon}</span>
                 <div><p>{c.label}</p><strong><AnimatedCounter value={c.value} /></strong></div>
               </div>
             ))}
             <div className="inventory-overview-card inventory-overview-occupancy tone-mint" aria-label="Bed occupancy">
-              <div className="inventory-overview-ring" style={{ background: `conic-gradient(#087f23 ${Number(summary.occupancyPercent) * 3.6}deg,#e2e8f0 0)` }}>
-                <span><strong>{summary.occupancyPercent}%</strong></span>
-              </div>
-              <div><p>Occupancy</p><small>{summary.occupiedBeds} of {summary.totalBeds} beds occupied</small></div>
+              <AnimatedOccupancyRing value={Number(summary.occupancyPercent)} />
+              <div><p>Occupancy</p></div>
             </div>
-          </div>
+          </AnimatedSection>
         </>
       )}
 
@@ -146,8 +184,32 @@ function FloorsTab({
     return () => { active = false; };
   }, [propertyId, page, refresh]);
 
-  if (loading) return <InventoryLoadingCards count={2} />;
+  if (loading) return (
+    <div className="floor-card-grid" role="status" aria-label="Loading floors">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="floor-management-card floor-card-skeleton">
+          <Skeleton className="h-5 w-2/5" /><Skeleton className="mt-2 h-3 w-1/3" />
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="space-y-3"><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-full" /></div>
+            <div className="space-y-3"><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-full" /></div>
+          </div>
+          <div className="mt-4 grid grid-cols-4 gap-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>
+        </div>
+      ))}
+    </div>
+  );
   if (error) return <p role="alert" className="text-red-600">{error}</p>;
+
+  const sortedRows = [...rows].sort((a, b) => {
+    const orderA = a.display_order ?? Number.MAX_SAFE_INTEGER;
+    const orderB = b.display_order ?? Number.MAX_SAFE_INTEGER;
+    if (orderA !== orderB) return orderA - orderB;
+    const floorA = a.floor_number ?? Number.MAX_SAFE_INTEGER;
+    const floorB = b.floor_number ?? Number.MAX_SAFE_INTEGER;
+    if (floorA !== floorB) return floorA - floorB;
+    return String(a.name ?? '').localeCompare(String(b.name ?? ''), undefined, { numeric: true })
+      || String(a.id).localeCompare(String(b.id));
+  });
 
   return (
     <div className="space-y-3">
@@ -156,55 +218,60 @@ function FloorsTab({
           No floors configured yet. Add a floor to get started.
         </p>
       )}
-      {rows.map((row) => (
-        <article key={row.id} className="inventory-record-card rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h3 className="font-semibold">{row.name}</h3>
-              <p className="text-xs text-slate-500">Floor {row.floor_number} · Order {row.display_order}</p>
-            </div>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${row.active ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
-              {row.active ? 'Active' : 'Inactive'}
-            </span>
-          </div>
-          <div className="mt-2 grid grid-cols-2 gap-1 text-xs text-slate-600 dark:text-slate-400 sm:grid-cols-4">
-            <span>Rooms: {row.totalRooms ?? 0}</span>
-            <span>Beds: {row.totalBeds ?? 0}</span>
-            <span>Available: {row.availableBeds ?? 0}</span>
-            <span>Occupied: {row.occupiedBeds ?? 0}</span>
-          </div>
-          {row.totalBeds ? (
-            <progress
-              aria-label="Occupancy"
-              max={100}
-              value={row.occupancyPercent ?? 0}
-              className="mt-2 w-full accent-emerald-700"
-            />
-          ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => onViewRooms(row.id)} className={propertyDialogButton}>
-              View Rooms
-            </button>
-            {!readOnly && (
-              <>
-                <button type="button" onClick={() => onAddRoom(row.id)} className={propertyDialogButton}>
-                  Add Room
+      <div className="floor-card-grid">
+        {sortedRows.map((row, index) => {
+          const status = row.archived_at ? 'Archived' : row.active ? 'Active' : 'Inactive';
+          return (
+            <article key={row.id} className="floor-management-card" style={{ animationDelay: `${index * 90}ms` }}>
+              <header className="floor-management-header">
+                <div>
+                  <h3>{row.name}</h3>
+                  <p>Floor {row.floor_number ?? '—'} · Order {row.display_order ?? '—'}</p>
+                </div>
+                <span className={`floor-status floor-status-${status.toLowerCase()}`}>{status}</span>
+              </header>
+              <div className="floor-stat-grid">
+                <div className="floor-stat-column">
+                  <div className="floor-stat-line floor-stat-rooms">
+                    <DoorOpen aria-hidden="true" /><span>Rooms</span><strong><AnimatedCounter value={row.totalRooms ?? 0} /></strong>
+                  </div>
+                  <div className="floor-stat-line floor-stat-beds">
+                    <BedDouble aria-hidden="true" /><span>Total Beds</span><strong><AnimatedCounter value={row.totalBeds ?? 0} /></strong>
+                  </div>
+                </div>
+                <div className="floor-stat-column">
+                  <div className="floor-stat-line floor-stat-available">
+                    <BedDouble aria-hidden="true" /><span>Available</span><strong><AnimatedCounter value={row.availableBeds ?? 0} /></strong>
+                  </div>
+                  <div className="floor-stat-line floor-stat-occupied">
+                    <BedDouble aria-hidden="true" /><span>Occupied</span><strong><AnimatedCounter value={row.occupiedBeds ?? 0} /></strong>
+                  </div>
+                </div>
+              </div>
+              <div className="floor-action-row">
+                {!readOnly && (
+                  <button type="button" aria-label={`Edit ${row.name}`} title="Edit" onClick={() => onEdit(row)} className="floor-action floor-action-edit">
+                    <span><Pencil aria-hidden="true" /></span><small>Edit</small>
+                  </button>
+                )}
+                {!readOnly && (
+                  <button type="button" aria-label={`Add Room to ${row.name}`} title="Add Room" onClick={() => onAddRoom(row.id)} className="floor-action floor-action-add">
+                    <span><Plus aria-hidden="true" /></span><small>Add Room</small>
+                  </button>
+                )}
+                <button type="button" aria-label={`View Rooms on ${row.name}`} title="View Rooms" onClick={() => onViewRooms(row.id)} className="floor-action floor-action-view">
+                  <span><Eye aria-hidden="true" /></span><small>View Rooms</small>
                 </button>
-                <button type="button" onClick={() => onEdit(row)} className={propertyDialogButton}>
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onArchive(row)}
-                  className={`${propertyDialogButton} text-red-700 dark:text-red-300`}
-                >
-                  Archive
-                </button>
-              </>
-            )}
-          </div>
-        </article>
-      ))}
+                {!readOnly && (
+                  <button type="button" aria-label={`Archive ${row.name}`} title="Archive" onClick={() => onArchive(row)} className="floor-action floor-action-archive">
+                    <span><Archive aria-hidden="true" /></span><small>Archive</small>
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
       {total > 24 && (
         <nav className="flex justify-between">
           <button disabled={!page} type="button" onClick={() => setPage((v) => v - 1)} className={propertyDialogButton}>Previous</button>
@@ -756,6 +823,7 @@ export function PropertyInventoryPanel({
   return (
     <section className="property-inventory-panel min-w-0 space-y-4">
       {/* Tab bar */}
+      <AnimatedSection delay={80}>
       <nav aria-label="Property setup sections" className="inventory-main-tabs">
         {TABS.map(({ id, label }) => (
           <button
@@ -769,6 +837,7 @@ export function PropertyInventoryPanel({
           </button>
         ))}
       </nav>
+      </AnimatedSection>
 
       {/* Summary error */}
       {summaryError && (
@@ -818,7 +887,7 @@ export function PropertyInventoryPanel({
       {tab === 'overview' && (
         summaryLoading
           ? <div className="inventory-overview-grid" role="status" aria-label="Loading inventory summary">
-              {Array.from({ length: 7 }, (_, index) => <SkeletonCard key={index} className="h-24" />)}
+              {Array.from({ length: 6 }, (_, index) => <SkeletonCard key={index} className="h-24" />)}
             </div>
           : <OverviewTab
               summary={summary}

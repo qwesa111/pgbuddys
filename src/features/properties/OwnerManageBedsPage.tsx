@@ -5,6 +5,7 @@ import { getPrivatePhotoUrls, listOwnerPropertySummaries } from './propertyApi';
 import type { PropertyRecord } from './propertyApi';
 import { PropertyInventoryPanel } from './PropertyInventoryPanel';
 import { Skeleton, SkeletonCard } from '../../components/ui/AnimationAndSkeleton';
+import { AnimatedSection } from '../../components/ui/AnimationAndSkeleton';
 import './OwnerManageBedsPage.css';
 
 export function OwnerManageBedsPage() {
@@ -79,6 +80,7 @@ export function OwnerManageBedsPage() {
       )}
 
       {propertyId && property ? (
+        <AnimatedSection delay={0}>
         <section className="owner-inventory-property-card">
           <Link
             to={`/owner/properties/${propertyId}`}
@@ -114,6 +116,7 @@ export function OwnerManageBedsPage() {
             ⇄ Switch Property
           </button>
         </section>
+        </AnimatedSection>
       ) : (
         <header>
           <h1 className="text-2xl font-bold">Manage Inventory</h1>

@@ -17,7 +17,8 @@
   display:inline-flex; min-height:44px; align-items:center; gap:8px; border:0; border-radius:10px;
   padding:0 15px; background:#087f23; color:#fff; font-size:12px; font-weight:800;
 }
-.inventory-overview-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.inventory-overview-grid,.inventory-overview-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.inventory-overview-row { margin-bottom:8px; }
 .inventory-overview-card {
   min-width:0; min-height:82px; padding:10px; border:1px solid #e2e8f0; border-radius:14px;
   display:flex; align-items:center; gap:8px;
@@ -34,7 +35,6 @@
 .inventory-overview-ring { flex:0 0 54px; width:54px; height:54px; border-radius:50%; display:grid; place-items:center; }
 .inventory-overview-ring span { width:42px; height:42px; display:grid; place-items:center; border-radius:50%; background:#fff; }
 .inventory-overview-ring strong { font-size:11px; color:#087f23; }
-.inventory-overview-occupancy small { display:block; color:#64748b; font-size:9px; line-height:1.25; }
 .inventory-overview-card.tone-mint { background:#eaf7ef; border-color:#d0ebd9; }
 .inventory-overview-card.tone-blue { background:#edf5ff; border-color:#d9e8fb; }
 .inventory-overview-card.tone-lavender { background:#f3efff; border-color:#e4dcfa; }
@@ -74,6 +74,26 @@
 .inventory-loading-grid { display:grid; grid-template-columns:1fr; gap:10px; }
 .inventory-loading-grid > * { min-width:0; }
 .inventory-record-card > div:first-child h3 { font-size:14px; }
+.floor-card-grid { display:grid; grid-template-columns:1fr; gap:12px; }
+.floor-management-card { min-width:0; border:1px solid #dce7e1; border-radius:16px; background:#fff; padding:14px; box-shadow:0 5px 14px #0f172a0a; animation:inventory-card-in 450ms ease-out both; transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease; }
+.floor-management-card:hover { transform:translateY(-2px); border-color:#b8d8c4; box-shadow:0 10px 22px #0f172a12; }
+.floor-management-header { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding-bottom:12px; border-bottom:1px solid #edf2ef; }
+.floor-management-header h3 { margin:0; font-size:15px; font-weight:800; }
+.floor-management-header p { margin:3px 0 0; color:#64748b; font-size:10px; }
+.floor-status { flex:0 0 auto; border-radius:999px; padding:4px 8px; font-size:10px; font-weight:750; }
+.floor-status-active { background:#dcfce7; color:#047857; }.floor-status-inactive { background:#f1f5f9; color:#64748b; }.floor-status-archived { background:#fee2e2; color:#b91c1c; }
+.floor-stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; padding:12px 0; border-bottom:1px solid #edf2ef; }
+.floor-stat-column { display:grid; gap:9px; min-width:0; }
+.floor-stat-line { display:grid; grid-template-columns:18px minmax(0,1fr) auto; align-items:center; gap:6px; min-width:0; font-size:11px; color:#64748b; }
+.floor-stat-line svg { width:16px; height:16px; }.floor-stat-line strong { font-size:16px; font-variant-numeric:tabular-nums; }
+.floor-stat-rooms svg,.floor-stat-rooms strong { color:#2563eb; }.floor-stat-beds svg,.floor-stat-beds strong { color:#7c3aed; }.floor-stat-available svg,.floor-stat-available strong { color:#059669; }.floor-stat-occupied svg,.floor-stat-occupied strong { color:#dc2626; }
+.floor-action-row { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding-top:12px; }
+.floor-action { min-width:0; min-height:52px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border-radius:10px; color:#64748b; transition:transform .16s ease,background-color .16s ease; }
+.floor-action span { width:30px; height:30px; display:grid; place-items:center; border-radius:8px; }.floor-action svg { width:17px; height:17px; }.floor-action small { font-size:9px; font-weight:650; white-space:nowrap; }
+.floor-action:hover { transform:translateY(-2px); }.floor-action:active { transform:scale(.96); }
+.floor-action-edit span { background:#dbeafe;color:#2563eb; }.floor-action-add span { background:#dcfce7;color:#059669; }.floor-action-view span { background:#ede9fe;color:#7c3aed; }.floor-action-archive span { background:#fee2e2;color:#dc2626; }
+.floor-action-edit:hover { background:#eff6ff; }.floor-action-add:hover { background:#f0fdf4; }.floor-action-view:hover { background:#f5f3ff; }.floor-action-archive:hover { background:#fff1f2; }
+.dark .floor-management-card { background:#111827;border-color:#374151;box-shadow:none; }.dark .floor-management-header,.dark .floor-stat-grid { border-color:#374151; }.dark .floor-management-header p,.dark .floor-stat-line { color:#9ca3af; }.dark .floor-action:hover { background:#1f2937; }
 .inventory-filter-toggle {
   display:inline-flex; min-height:39px; align-items:center; gap:7px; border:1px solid var(--inventory-border);
   border-radius:9px; padding:0 12px; background:var(--inventory-surface); color:inherit; font-size:11px; font-weight:750;
@@ -86,11 +106,13 @@
 @keyframes inventory-card-in-reverse { from { opacity:0; transform:translateX(8px); filter:blur(2px); } to { opacity:1; transform:none; filter:none; } }
 @media (min-width:900px) { .inventory-overview-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media (min-width:640px) { .inventory-loading-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (min-width:700px) { .floor-card-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (min-width:1100px) { .floor-card-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media (max-width:360px) {
   .inventory-main-tabs button { padding-inline:9px; font-size:11px; }
   .inventory-overview-card { padding:10px; }
 }
 @media (prefers-reduced-motion:reduce) {
   .inventory-main-tabs button,.inventory-subtabs button,.inventory-filter-toggle svg,
-  .inventory-overview-card,.inventory-record-card,.property-inventory-panel [role=status] { animation:none!important; transition:none!important; }
+  .inventory-overview-card,.inventory-record-card,.floor-management-card,.property-inventory-panel [role=status] { animation:none!important; transition:none!important; }
 }
