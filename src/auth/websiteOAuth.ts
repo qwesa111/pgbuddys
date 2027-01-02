@@ -8,6 +8,7 @@ export interface WebsiteOAuthIntent {
   role: 'OWNER' | 'TENANT';
   referralCode: string;
   hasReferralCode: boolean;
+  rememberProfile?: boolean;
 }
 
 // Navigation hints only. Database profile/role and existing MFA checks remain authoritative.
@@ -20,7 +21,8 @@ export function readWebsiteOAuthIntent(): WebsiteOAuthIntent | null {
       || !['login', 'register'].includes(value.mode) || !['OWNER', 'TENANT'].includes(value.role)
       || typeof value.hasReferralCode !== 'boolean' || typeof value.referralCode !== 'string'
       || !/^[A-Z0-9]{0,8}$/.test(value.referralCode)) return null;
-    return { mode: value.mode, role: value.role, referralCode: value.referralCode, hasReferralCode: value.hasReferralCode };
+    return { mode: value.mode, role: value.role, referralCode: value.referralCode, hasReferralCode: value.hasReferralCode,
+      rememberProfile: value.rememberProfile === true };
   } catch { return null; }
 }
 

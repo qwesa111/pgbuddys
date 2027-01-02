@@ -10,8 +10,10 @@ type SignedOwnerMediaEntry = {
 const ownerIdentityMediaCache = new Map<string, SignedOwnerMediaEntry>();
 let ownerIdentityMediaScope: string | null = null;
 let ownerIdentityRequest: Promise<OwnerIdentityState> | null = null;
+let ownerIdentityGeneration = 0;
 
 export function clearOwnerIdentityPrivateMediaCache() {
+  ownerIdentityGeneration += 1;
   ownerIdentityMediaScope = null;
   ownerIdentityMediaCache.clear();
   ownerIdentityRequest = null;
@@ -57,8 +59,10 @@ export interface OwnerIdentityState {
 
 export async function getOwnerIdentity(): Promise<OwnerIdentityState> {
   if (ownerIdentityRequest) return ownerIdentityRequest;
-  ownerIdentityRequest = (async () => {
+  const generation = ownerIdentityGeneration;
+  const request = (async () => {
     const { data, error } = await supabase.rpc('owner_identity_get_v1');
+    if (generation !== ownerIdentityGeneration) throw new Error('The active account changed.');
     if (error) throw error;
     const state = (data ?? {
       verification: null,
@@ -80,9 +84,10 @@ export async function getOwnerIdentity(): Promise<OwnerIdentityState> {
       media: normalize(state.media),
     };
   })().finally(() => {
-    ownerIdentityRequest = null;
+    if (ownerIdentityRequest === request) ownerIdentityRequest = null;
   });
-  return ownerIdentityRequest;
+  ownerIdentityRequest = request;
+  return request;
 }
 
 export async function ensureOwnerIdentityRevision(): Promise<string> {
@@ -171,6 +176,9 @@ export async function readOwnerIdentityMedia(mediaId: string) {
       throw new Error(body?.error?.message || `Owner identity media is unavailable (${response.status}).`);
     }
     const result = await response.json() as SignedOwnerMedia;
+    if (scope !== ownerIdentityMediaScope || ownerIdentityMediaCache.get(mediaId) !== entry) {
+      throw new Error('The active account changed.');
+    }
     if (!result.url || !Number.isFinite(result.expiresIn) || result.expiresIn <= 0) {
       throw new Error('Invalid owner identity media response.');
     }

@@ -82,6 +82,7 @@ export const OwnerProfilePage: FC = () => {
 
   const [panel, setPanel] = useState<ProfilePanel>(null);
   const [banner, setBanner] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
   const [panelError, setPanelError] = useState('');
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
@@ -470,12 +471,22 @@ export const OwnerProfilePage: FC = () => {
   };
 
   const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
     setBanner('');
     try {
+      if (auth.user) {
+        const result = await auth.signOutWithResult();
+        if (!result.localSessionRemoved) { setBanner(result.message || 'Could not confirm sign out. Please retry.'); return; }
+        navigate('/auth', { replace: true, state: { normalLogin: true, logoutNotice: result.message } });
+        return;
+      }
       await logout();
       navigate('/auth');
     } catch (error) {
       setBanner(errorMessage(error, 'Could not sign out. Please try again.'));
+    } finally {
+      setLoggingOut(false);
     }
   };
 
@@ -823,9 +834,12 @@ export const OwnerProfilePage: FC = () => {
         </HomeSection>
 
         <HomeSection className="op-logout-section" delay={450}>
-          <button type="button" className="op-logout-button" onClick={() => void handleLogout()}>
+          {auth.user && auth.role === 'PG_OWNER' && <button type="button" disabled={loggingOut} className="op-logout-button" onClick={() => navigate('/select-profile')}>
+            <HomeText>Switch Account</HomeText>
+          </button>}
+          <button type="button" disabled={loggingOut} className="op-logout-button" onClick={() => void handleLogout()}>
             <LogOut aria-hidden="true" />
-            <HomeText>Log Out</HomeText>
+            <HomeText>{loggingOut ? 'Signing out…' : 'Log Out'}</HomeText>
           </button>
         </HomeSection>
 

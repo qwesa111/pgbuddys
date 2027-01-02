@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { getPrivatePhotoUrls, listOwnerPropertySummaries } from './propertyApi';
 import type { PropertyRecord } from './propertyApi';
 import { PropertyInventoryPanel } from './PropertyInventoryPanel';
@@ -71,15 +72,21 @@ export function OwnerManageBedsPage() {
 
   return (
     <main className="owner-inventory-page min-w-0 space-y-4 pb-24">
-      <Link
-        to={propertyId ? `/owner/properties/${propertyId}` : '/owner/properties'}
-        className="inline-flex min-h-11 items-center font-semibold text-emerald-700 dark:text-emerald-300"
-      >
-        ← {propertyId ? 'Property details' : 'My Properties'}
-      </Link>
+      {!propertyId && (
+        <Link to="/owner/properties" className="inline-flex min-h-11 items-center font-semibold text-emerald-700 dark:text-emerald-300">
+          ← My Properties
+        </Link>
+      )}
 
       {propertyId && property ? (
         <section className="owner-inventory-property-card">
+          <Link
+            to={`/owner/properties/${propertyId}`}
+            aria-label="Back to property details"
+            className="owner-inventory-back"
+          >
+            <ArrowLeft aria-hidden="true" />
+          </Link>
           <div className="owner-inventory-property-photo">
             {photoUrl ? (
               <img
@@ -104,7 +111,7 @@ export function OwnerManageBedsPage() {
             )}
           </div>
           <button type="button" onClick={() => navigate('/owner/floors-beds')} className="owner-inventory-switch">
-            Switch property
+            ⇄ Switch Property
           </button>
         </section>
       ) : (

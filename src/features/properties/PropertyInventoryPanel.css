@@ -17,14 +17,24 @@
   display:inline-flex; min-height:44px; align-items:center; gap:8px; border:0; border-radius:10px;
   padding:0 15px; background:#087f23; color:#fff; font-size:12px; font-weight:800;
 }
-.inventory-overview-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.inventory-overview-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 .inventory-overview-card {
-  min-width:0; min-height:82px; padding:12px; border:1px solid #e2e8f0; border-radius:14px;
+  min-width:0; min-height:82px; padding:10px; border:1px solid #e2e8f0; border-radius:14px;
+  display:flex; align-items:center; gap:8px;
   animation:inventory-card-in 420ms both;
 }
 .inventory-overview-card:nth-child(even) { animation-name:inventory-card-in-reverse; }
-.inventory-overview-card p { margin:0 0 5px; font-size:11px; color:#526174; }
-.inventory-overview-card strong { font-size:23px; font-variant-numeric:tabular-nums; line-height:1.1; }
+.inventory-overview-card p { margin:0 0 3px; font-size:10px; color:#526174; }
+.inventory-overview-card strong { font-size:21px; font-variant-numeric:tabular-nums; line-height:1.1; }
+.inventory-overview-icon { flex:0 0 28px; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:#dff3e6; color:#087f23; }
+.inventory-overview-icon svg { width:18px; height:18px; }
+.inventory-overview-card.tone-green .inventory-overview-icon,.inventory-overview-card.tone-green strong { color:#087f23; }
+.inventory-overview-card.tone-rose .inventory-overview-icon,.inventory-overview-card.tone-rose strong { color:#dc2626; }
+.inventory-overview-occupancy { gap:7px; }
+.inventory-overview-ring { flex:0 0 54px; width:54px; height:54px; border-radius:50%; display:grid; place-items:center; }
+.inventory-overview-ring span { width:42px; height:42px; display:grid; place-items:center; border-radius:50%; background:#fff; }
+.inventory-overview-ring strong { font-size:11px; color:#087f23; }
+.inventory-overview-occupancy small { display:block; color:#64748b; font-size:9px; line-height:1.25; }
 .inventory-overview-card.tone-mint { background:#eaf7ef; border-color:#d0ebd9; }
 .inventory-overview-card.tone-blue { background:#edf5ff; border-color:#d9e8fb; }
 .inventory-overview-card.tone-lavender { background:#f3efff; border-color:#e4dcfa; }
@@ -74,8 +84,7 @@
 .property-inventory-panel .owner-full-screen-action-body { display:flex; flex-direction:column; gap:12px; }
 @keyframes inventory-card-in { from { opacity:0; transform:translateX(-8px); filter:blur(2px); } to { opacity:1; transform:none; filter:none; } }
 @keyframes inventory-card-in-reverse { from { opacity:0; transform:translateX(8px); filter:blur(2px); } to { opacity:1; transform:none; filter:none; } }
-@media (min-width:520px) { .inventory-overview-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-@media (min-width:900px) { .inventory-overview-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media (min-width:900px) { .inventory-overview-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media (min-width:640px) { .inventory-loading-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:360px) {
   .inventory-main-tabs button { padding-inline:9px; font-size:11px; }

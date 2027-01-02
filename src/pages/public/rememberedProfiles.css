@@ -1,0 +1,39 @@
+.remembered-page { min-height: 100dvh; background: #f8faf9; color: #172b24; padding: max(20px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); }
+.remembered-header { max-width: 1120px; margin: auto; display: flex; justify-content: space-between; align-items: center; }
+.remembered-logo { font-size: 30px; font-weight: 800; letter-spacing: -1px; }
+.remembered-logo span:first-child { color: #087f23; }
+.remembered-logo span:last-child { color: #b52b25; }
+.remembered-content { max-width: 960px; margin: clamp(35px, 9vh, 100px) auto 0; text-align: center; }
+.remembered-content h1 { font-size: clamp(28px, 4vw, 40px); font-weight: 750; letter-spacing: -.8px; }
+.remembered-subtitle { font-size: 17px; margin-top: 8px; }
+.remembered-help { color: #64748b; font-size: 13px; margin: 12px 0; }
+.remembered-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 18px; margin: 32px 0; }
+.remembered-card, .remembered-add { background: white; border: 1px solid #dce8e0; border-radius: 22px; overflow: hidden; animation: remembered-enter .3s ease-out both; transition: box-shadow .2s, transform .2s, border-color .2s; }
+.remembered-card:hover, .remembered-add:hover { border-color: #087f23; box-shadow: 0 10px 24px #14532d0d; transform: translateY(-3px); }
+.remembered-select { padding: 26px 14px 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; min-height: 262px; }
+.remembered-select strong { font-size: 16px; overflow-wrap: anywhere; }
+.remembered-select > span:not(.remembered-avatar) { font-size: 13px; }
+.remembered-select small { color: #64748b; }
+.remembered-avatar { width: 76px; height: 76px; display: grid; place-items: center; border-radius: 50%; background: #d1fae5; color: #065f46; font-size: 26px; font-weight: 650; margin-bottom: 8px; }
+.remembered-session { border-radius: 20px; background: #f1f5f9; color: #64748b; padding: 5px 9px; margin-top: auto; display: flex; align-items: center; gap: 5px; }
+.remembered-session.is-active { background: #ecfdf5; color: #047857; }
+.remembered-add { min-height: 262px; display: flex; flex-direction: column; gap: 15px; align-items: center; justify-content: center; color: #047857; border-style: dashed; padding: 20px; }
+.remembered-remove { width: 100%; min-height: 44px; display: flex; gap: 6px; align-items: center; justify-content: center; color: #b91c1c; border-top: 1px solid #eee; }
+.remembered-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 24px; margin-top: 20px; }
+.remembered-actions button, .remembered-link { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; color: #047857; }
+.remembered-status { display: flex; justify-content: center; gap: 8px; margin: 18px auto; font-size: 14px; }
+.remembered-error { background: #fff1f2; color: #9f1239; border-radius: 12px; padding: 14px; margin: 18px auto; font-size: 14px; }
+.remembered-error p { margin-top: 5px; }
+.remembered-dialog { display: grid; gap: 14px; }
+.remembered-dialog button { border: 1px solid #d1d5db; border-radius: 12px; padding: 12px; min-height: 48px; }
+.remembered-dialog button:first-of-type { background: #087f23; color: white; }
+.remembered-page button:disabled { opacity: .55; cursor: wait; }
+.remembered-page button:focus-visible { outline: 3px solid #16a34a; outline-offset: 3px; }
+.remembered-page button:active:not(:disabled) { transform: scale(.98); }
+.dark .remembered-page { background: #111827; color: #f3f4f6; }
+.dark .remembered-card, .dark .remembered-add { background: #1f2937; border-color: #4b5563; }
+.dark .remembered-help, .dark .remembered-select small { color: #9ca3af; }
+.dark .remembered-actions button, .dark .remembered-link, .dark .remembered-add { color: #6ee7b7; }
+@keyframes remembered-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 420px) { .remembered-page { padding-left: 16px; padding-right: 16px; } .remembered-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .remembered-select { padding: 20px 8px 16px; } }
+@media (prefers-reduced-motion: reduce) { .remembered-card, .remembered-add { animation: none; transition: none; } .remembered-page button:active:not(:disabled), .remembered-card:hover, .remembered-add:hover { transform: none; } }

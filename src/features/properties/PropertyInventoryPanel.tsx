@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   BedDouble, CheckCircle2, Lock, Wrench, CirclePause,
-  Plus, ChevronDown, AlertTriangle,
+  Plus, ChevronDown, AlertTriangle, DoorOpen, Layers3,
 } from 'lucide-react';
-import { AnimatedCounter, AnimatedProgressBar, SkeletonCard } from '../../components/ui/AnimationAndSkeleton';
+import { AnimatedCounter, SkeletonCard } from '../../components/ui/AnimationAndSkeleton';
 import { FullScreenActionPage } from '../../components/ui/FullScreenActionPage';
 import {
   inventoryPage, inventorySummary, inventoryWrite,
@@ -15,9 +15,9 @@ import type { InventoryEditKind } from './InventoryEditor';
 import { InventoryPicker } from './InventoryPicker';
 import { PropertyDialog, propertyDialogButton } from './PropertyDialog';
 import './PropertyInventoryPanel.css';
-import { BedAvailability, UpcomingVacancies } from './BedAvailability';
-import { BedReservations } from './BedReservations';
+import { BedAvailability } from './BedAvailability';
 import { useAvailabilityRefresh } from './availability';
+import { OverviewSharingVisualization } from './OverviewSharingVisualization';
 
 // ─── status helpers ───────────────────────────────────────────────────────────
 const STATUS_META = {
@@ -49,39 +49,17 @@ type InventorySection = InventoryKind;
 
 // ─── OverviewTab ──────────────────────────────────────────────────────────────
 function OverviewTab({
-  summary, readOnly, sharingCount, sharingLoading, sharingError,
-  onAddFloor, onAddSharing, onAddRoom, onAddBeds, onRetrySharing, onTab,
+  summary, visualization,
 }: {
   summary: InventorySummary | null;
-  readOnly: boolean;
-  sharingCount: number;
-  sharingLoading: boolean;
-  sharingError: string;
-  onAddFloor: () => void;
-  onAddSharing: () => void;
-  onAddRoom: () => void;
-  onAddBeds: () => void;
-  onRetrySharing: () => void;
-  onTab: (t: Tab) => void;
+  visualization?: React.ReactNode;
 }) {
-  const noFloors   = summary ? summary.totalFloors === 0 : false;
-  const noRooms    = summary ? summary.totalRooms === 0 : false;
-  const noBeds     = summary ? summary.totalBeds === 0 : false;
-
-  const cards: { label: string; value: number; tone: string }[] = summary ? [
-    { label: 'Floors', value: summary.totalFloors, tone: 'mint' },
-    { label: 'Rooms', value: summary.totalRooms, tone: 'blue' },
-    { label: 'Total beds', value: summary.totalBeds, tone: 'lavender' },
-    { label: 'Available now', value: summary.availableBeds, tone: 'green' },
-    { label: 'Occupied', value: summary.occupiedBeds, tone: 'rose' },
-    ...(summary.totalOperationalBeds === undefined ? [] : [
-      { label: 'Operational beds', value: summary.totalOperationalBeds, tone: 'mint' },
-      { label: 'Future reserved beds', value: summary.futureReservedBeds ?? 0, tone: 'amber' },
-      { label: 'Upcoming vacancies', value: summary.upcomingVacancies ?? 0, tone: 'green' },
-      { label: 'Checkout overdue', value: summary.checkoutOverdue ?? 0, tone: 'rose' },
-    ]),
-    { label: 'Maintenance', value: summary.maintenanceBeds, tone: 'amber' },
-    { label: 'Inactive', value: summary.inactiveBeds, tone: 'slate' },
+  const cards: { label: string; value: number; tone: string; icon: React.ReactNode }[] = summary ? [
+    { label: 'Floors', value: summary.totalFloors, tone: 'mint', icon: <Layers3 /> },
+    { label: 'Rooms', value: summary.totalRooms, tone: 'mint', icon: <DoorOpen /> },
+    { label: 'Total Beds', value: summary.totalBeds, tone: 'mint', icon: <BedDouble /> },
+    { label: 'Available Beds', value: summary.availableBeds, tone: 'green', icon: <BedDouble /> },
+    { label: 'Occupied Beds', value: summary.occupiedBeds, tone: 'rose', icon: <BedDouble /> },
   ] : [];
 
   return (
@@ -91,82 +69,22 @@ function OverviewTab({
           <div className="inventory-overview-grid">
             {cards.map((c) => (
               <div key={c.label} className={`inventory-overview-card tone-${c.tone}`}>
-                <p className="text-xs text-slate-500">{c.label}</p>
-                <strong className="text-xl"><AnimatedCounter value={c.value} /></strong>
+                <span className="inventory-overview-icon">{c.icon}</span>
+                <div><p>{c.label}</p><strong><AnimatedCounter value={c.value} /></strong></div>
               </div>
             ))}
-          </div>
-          <section className="inventory-occupancy-card" aria-label="Bed occupancy">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3>Occupancy</h3>
-                <p>{summary.occupiedBeds} of {summary.totalBeds} beds occupied</p>
+            <div className="inventory-overview-card inventory-overview-occupancy tone-mint" aria-label="Bed occupancy">
+              <div className="inventory-overview-ring" style={{ background: `conic-gradient(#087f23 ${Number(summary.occupancyPercent) * 3.6}deg,#e2e8f0 0)` }}>
+                <span><strong>{summary.occupancyPercent}%</strong></span>
               </div>
-              <strong>{summary.occupancyPercent}%</strong>
+              <div><p>Occupancy</p><small>{summary.occupiedBeds} of {summary.totalBeds} beds occupied</small></div>
             </div>
-            <AnimatedProgressBar value={Number(summary.occupancyPercent)} max={100} label="Bed occupancy percentage" />
-            <div className="mt-3 flex justify-between text-xs">
-              <span>Available {summary.availableBeds}</span>
-              <span>Reserved {summary.reservedBeds}</span>
-            </div>
-          </section>
-          {summary.minRent || summary.maxRent ? (
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Monthly rent range: {moneyDisplay(summary.minRent)} – {moneyDisplay(summary.maxRent)}
-            </p>
-          ) : null}
-          {summary.rentSettings && (
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Property defaults — Monthly: {moneyDisplay(summary.rentSettings.monthly_rent)} ·
-              Daily: {moneyDisplay(summary.rentSettings.daily_rent)} ·
-              Deposit: {moneyDisplay(summary.rentSettings.security_deposit)}
-            </p>
-          )}
+          </div>
         </>
       )}
 
-      {!readOnly && (
-        <div className="space-y-3">
-          <h3 className="font-semibold">Setup checklist</h3>
-          <SetupStep
-            done={!noFloors}
-            label="Floors configured"
-            action="Add Floor"
-            onAction={onAddFloor}
-            hint="Create at least one floor before adding rooms."
-          />
-          <SetupStep
-            done={sharingCount > 0}
-            label="Sharing types configured"
-            action="Add Sharing Type"
-            onAction={onAddSharing}
-            hint={sharingLoading ? 'Checking sharing types…' : sharingError || 'Create at least one sharing type before adding rooms.'}
-            retry={Boolean(sharingError)}
-            onRetry={onRetrySharing}
-          />
-          <SetupStep
-            done={!noRooms}
-            label="Rooms configured"
-            action="Add Room"
-            onAction={onAddRoom}
-            hint="Requires at least one active floor and one active sharing type."
-          />
-          <SetupStep
-            done={!noBeds}
-            label="Beds configured"
-            action="Add Beds"
-            onAction={onAddBeds}
-            hint="Requires at least one active room."
-          />
-          <SetupStep
-            done={Boolean(summary?.rentSettings)}
-            label="Rent defaults configured (optional)"
-            action="Configure Rent"
-            onAction={() => onTab('rent')}
-            hint="Set property-level rent defaults. Overrides can be set per sharing type, room or bed."
-          />
-        </div>
-      )}
+      {visualization}
+
     </div>
   );
 }
@@ -904,21 +822,21 @@ export function PropertyInventoryPanel({
             </div>
           : <OverviewTab
               summary={summary}
-              readOnly={readOnly}
-              sharingCount={sharingCount}
-              sharingLoading={sharingLoading}
-              sharingError={sharingError}
-              onAddFloor={() => setEdit({ kind: 'floors' })}
-              onAddSharing={() => setEdit({ kind: 'sharing' })}
-              onAddRoom={() => openAddRoom()}
-              onAddBeds={() => setEdit({ kind: 'addBeds' })}
-              onRetrySharing={() => setRefresh((value) => value + 1)}
-              onTab={setTab}
+              visualization={
+                <OverviewSharingVisualization
+                  propertyId={propertyId}
+                  refresh={refresh}
+                  readOnly={readOnly}
+                  dailyPropertyRent={summary?.rentSettings?.daily_rent}
+                  onAddFloor={() => setEdit({ kind: 'floors' })}
+                  onAddRoom={(floorId) => openAddRoom(floorId)}
+                  onAddBeds={() => setEdit({ kind: 'addBeds' })}
+                  onRoomClick={(roomId, floorId) => openBedsForRoom(roomId, floorId)}
+                />
+              }
             />
       )}
 
-      {tab === 'overview' && !summaryLoading && !summaryError && summary?.upcomingAvailability && <UpcomingVacancies propertyId={propertyId} groups={summary.upcomingAvailability} />}
-      {tab === 'overview' && !readOnly && <BedReservations propertyId={propertyId} />}
       {tab === 'inventory' && inventorySection === 'floors' && (
         <FloorsTab
           propertyId={propertyId}

@@ -7,6 +7,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider } from './auth/AuthContext';
 import { RequireRole } from './auth/RequireRole';
+import { hasPendingEntryIntent } from './auth/profileNavigation';
 import { LocationProvider } from './context/LocationContext';
 import { NativeNotificationProvider } from './features/notifications/NativeNotificationProvider';
 import { NotificationSoundDiagnostics } from './features/notifications/NotificationSoundDiagnostics';
@@ -22,6 +23,7 @@ const DashboardShell = lazy(() => import('./layouts/DashboardShell').then((modul
 const LandingPage = lazy(() => import('./pages/public/LandingPage').then((module) => ({ default: module.LandingPage })));
 const WelcomePage = lazy(() => import('./pages/public/WelcomePage').then((module) => ({ default: module.WelcomePage })));
 const AuthPage = lazy(() => import('./pages/public/AuthPage').then((module) => ({ default: module.AuthPage })));
+const RememberedProfilesPage = lazy(() => import('./pages/public/RememberedProfilesPage').then(module => ({ default: module.RememberedProfilesPage })));
 const JoinPropertyPage = lazy(() => import('./pages/public/JoinPropertyPage').then((module) => ({ default: module.JoinPropertyPage })));
 const PropertyQrLandingPage = lazy(() => import('./features/onboarding/TenantQrJoinPage').then((module) => ({ default: module.TenantQrJoinPage })));
 const VisitorRequestPage = lazy(() => import('./pages/shared/VisitorRequestPage').then((module) => ({ default: module.VisitorRequestPage })));
@@ -98,6 +100,7 @@ const TenantReviewsPage = lazy(() => import('./features/reviews/TenantReviewsPag
 const TenantReviewComposerPage = lazy(() => import('./features/reviews/TenantReviewComposerPage').then((module) => ({ default: module.TenantReviewComposerPage })));
 const AdminReviewModerationPage = lazy(() => import('./features/reviews/AdminReviewModerationPage').then((module) => ({ default: module.AdminReviewModerationPage })));
 
+const pendingEntryIntent = hasPendingEntryIntent();
 export default function App() {
   return (
     <AuthProvider>
@@ -110,9 +113,10 @@ export default function App() {
           <Suspense fallback={<div role="status" className="min-h-40 p-6 text-sm text-[#64748B]">Loading page…</div>}>
           <Routes>
             {/* Public Routes */}
-            <Route path="/" element={<WelcomePage />} />
+            <Route path="/" element={<WelcomePage skipProfilePicker={pendingEntryIntent} />} />
             <Route path="/discover" element={<LazyPGFinderProvider><LandingPage /></LazyPGFinderProvider>} />
             <Route path="/auth" element={<AuthPage />} />
+            <Route path="/select-profile" element={<RememberedProfilesPage />} />
             <Route path="/register" element={<AuthPage />} />
             <Route path="/forgot-password" element={<AuthPage />} />
             <Route path="/join/:propertyId" element={<LazyPGFinderProvider><JoinPropertyPage /></LazyPGFinderProvider>} />

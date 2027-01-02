@@ -32,7 +32,9 @@ function ProfileNavRow({ icon: Icon, label, to, detail, delay = 0 }: { icon: typ
 }
 export function TenantAccountPage(){
   const {logout}=usePGFinder();
-  const {user,profile,role,profileLoading,profileLoadError,refreshProfile}=useAuth();
+  const {user,profile,role,profileLoading,profileLoadError,refreshProfile,signOutWithResult}=useAuth();
+  const [logoutError,setLogoutError]=useState('');
+  const [loggingOut,setLoggingOut]=useState(false);
   const {language}=useTenantLanguage();
   const navigate=useNavigate();
   const [enteredAt]=useState(()=>performance.now());
@@ -164,7 +166,15 @@ export function TenantAccountPage(){
           </div>
         </HomeSection>
 
-        <button type="button" className="tenant-profile-logout" onClick={()=>{logout();navigate('/auth');}}><LogOut size={19}/><span>Logout</span></button>
+        {user && role==='TENANT' && <button type="button" className="tenant-profile-logout" disabled={loggingOut} onClick={()=>navigate('/select-profile')}><UserRound size={19}/><span>Switch Account</span></button>}
+        {logoutError && <p role="alert">{logoutError}</p>}
+        <button type="button" className="tenant-profile-logout" disabled={loggingOut} onClick={async()=>{
+          setLoggingOut(true);setLogoutError('');
+          try {
+            if(user){const result=await signOutWithResult();if(!result.localSessionRemoved){setLogoutError(result.message||'Could not confirm sign out. Please retry.');return;}navigate('/auth',{replace:true,state:{normalLogin:true,logoutNotice:result.message}});}
+            else {await logout();navigate('/auth');}
+          }catch{setLogoutError('Could not sign out. Please retry.');}finally{setLoggingOut(false);}
+        }}><LogOut size={19}/><span>{loggingOut?'Signing out…':'Logout'}</span></button>
       </div>
     </div>
   </HomeEntranceContext.Provider>;

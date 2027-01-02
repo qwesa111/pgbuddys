@@ -123,7 +123,9 @@ export const DashboardShell: React.FC<{ role: UserRole }> = ({ role }) => {
   const location = useLocation();
   const { resolvedTheme, setPreference } = useTheme();
   const [notifOpen, setNotifOpen] = useState(false);
-  const { profile, profileLoading } = useAuth();
+  const { profile, profileLoading, user: authUser, signOutWithResult } = useAuth();
+  const [logoutError, setLogoutError] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
   const ownerName = profile?.full_name?.trim() || currentUser?.name?.trim() || '';
   const isTenantPropertyDetails =
     role === 'TENANT' && /^\/tenant\/explore\/[^/]+/.test(location.pathname);
@@ -353,11 +355,21 @@ export const DashboardShell: React.FC<{ role: UserRole }> = ({ role }) => {
           </div>
 
           <div className="pt-3 mt-3 border-t border-[#E2E8F0] dark:border-[#374151]">
+            {authUser && role === 'PG_OWNER' && <button type="button" disabled={loggingOut} className="w-full min-h-11 text-left px-2.5 text-xs font-medium" onClick={() => navigate('/select-profile')}>Switch Account</button>}
+            {logoutError && <p role="alert" className="text-xs text-red-600">{logoutError}</p>}
             <button
               type="button"
-              onClick={() => {
-                logout();
-                navigate('/auth');
+              disabled={loggingOut}
+              onClick={async () => {
+                setLoggingOut(true); setLogoutError('');
+                try {
+                  if (authUser && role === 'PG_OWNER') {
+                    const result = await signOutWithResult();
+                    if (!result.localSessionRemoved) { setLogoutError(result.message || 'Could not confirm sign out.'); return; }
+                    navigate('/auth', { replace: true, state: { normalLogin: true, logoutNotice: result.message } });
+                  } else { await logout(); navigate('/auth'); }
+                } catch { setLogoutError('Could not sign out. Please retry.'); }
+                finally { setLoggingOut(false); }
               }}
               className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[#64748B] dark:text-[#9CA3AF] hover:text-[#DC2626] dark:hover:text-[#F87171] hover:bg-slate-100 dark:hover:bg-[#1F2937] transition-colors"
             >

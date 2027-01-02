@@ -9,6 +9,7 @@ import { clearSessionQueryCache } from '../lib/queryClient';
 import { clearOwnerIdentityPrivateMediaCache } from '../features/onboarding/ownerIdentityApi';
 import type { UserRole } from '../types/pgfinder';
 import { clearWebsiteOAuthIntent, saveWebsiteOAuthIntent, websiteOAuthCallback, type WebsiteOAuthIntent } from './websiteOAuth';
+import { AccountStateLoader, ACCOUNT_FRESHNESS_MS, profileAccess, type LogoutResult, type ProfileAccess } from './accountState';
 
 export type AuthRole = UserRole;
 export type RegistrationStatus = 'INCOMPLETE' | 'COMPLETED';
@@ -61,6 +62,8 @@ interface AuthContextValue {
     preferred_language?: 'en' | 'te' | 'hi';
   }) => Promise<AuthOperationError>;
   refreshProfile: () => Promise<void>;
+  resumeProfile: (userId: string) => Promise<{ access: ProfileAccess; role: AuthRole | null }>;
+  signOutWithResult: () => Promise<LogoutResult>;
   signOut: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -98,6 +101,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const activeUserId = useRef<string | null>(null);
   const activePhotoId = useRef<string | null>(null);
   const loadedUserId = useRef<string | null>(null);
+  const accountLoader = useRef(new AccountStateLoader<{ userId: string; profile: AuthProfile | null; role: AuthRole | null }>());
+  const logoutRequest = useRef<Promise<LogoutResult> | null>(null);
+  const sdkLogoutRequest = useRef<ReturnType<typeof supabase.auth.signOut> | null>(null);
   const googleProviderAuthenticated = Boolean(
     user?.identities?.some((identity) => identity.provider === 'google')
     || user?.app_metadata?.provider === 'google'
@@ -114,59 +120,71 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const fetchAssuranceLevel = useCallback(async () => {
     const requestedUserId = activeUserId.current;
+    const requestGeneration = stateRequestId.current;
     const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (activeUserId.current === requestedUserId) {
+    if (activeUserId.current === requestedUserId && stateRequestId.current === requestGeneration) {
       setAssuranceLevel(error ? null : data.currentLevel);
     }
   }, []);
 
-  const fetchAuthoritativeState = useCallback(async (authUser: Pick<User, 'id'> | null, background = false) => {
-    const requestId = ++stateRequestId.current;
+  const fetchAuthoritativeState = useCallback(async (authUser: Pick<User, 'id'> | null, background = false, maxAge = 0) => {
     if (!authUser) {
+      stateRequestId.current += 1;
+      accountLoader.current.clear();
       loadedUserId.current = null;
       setProfile(null);
       setRole(null);
       setAssuranceLevel(null);
       setProfileLoadError(null);
       setProfileLoading(false);
-      return;
+      return null;
     }
-    // Initial loads and explicit recovery still block the guard; refreshing a
-    // loaded account must not unmount pages whose mount effect calls us.
-    if (!background || loadedUserId.current !== authUser.id) setProfileLoading(true);
-    setProfileLoadError(null);
-    try {
-      const [profileResult, roleResult, assuranceResult] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle(),
-        supabase.from('user_roles').select('role').eq('user_id', authUser.id).maybeSingle(),
-        supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-      ]);
-      if (requestId !== stateRequestId.current) return;
-      loadedUserId.current = profileResult.error || roleResult.error ? null : authUser.id;
-      const nextProfile = profileResult.error ? null : (profileResult.data as AuthProfile | null);
-      if (!profileResult.error) {
-        const nextPhotoId = nextProfile?.avatar_media_id ?? null;
-        if (activePhotoId.current && activePhotoId.current !== nextPhotoId) {
-          tenantPhotoCache.invalidate(activePhotoId.current);
+    if (activeUserId.current !== authUser.id) throw new Error('The active account changed.');
+    return accountLoader.current.load(authUser.id, async () => {
+      const requestId = ++stateRequestId.current;
+      // Initial loads and explicit recovery still block the guard; refreshing a
+      // loaded account must not unmount pages whose mount effect calls us.
+      if (!background || loadedUserId.current !== authUser.id) setProfileLoading(true);
+      setProfileLoadError(null);
+      try {
+        const [profileResult, roleResult, assuranceResult] = await Promise.all([
+          supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle(),
+          supabase.from('user_roles').select('role').eq('user_id', authUser.id).maybeSingle(),
+          supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+        ]);
+        if (requestId !== stateRequestId.current || activeUserId.current !== authUser.id) throw new Error('The active account changed.');
+        const failed = profileResult.error ? profileResult : roleResult.error ? roleResult : null;
+        if (failed) throw Object.assign(new Error(failed.error!.message), { status: failed.status });
+        loadedUserId.current = profileResult.error || roleResult.error ? null : authUser.id;
+        const nextProfile = profileResult.error ? null : (profileResult.data as AuthProfile | null);
+        if (!profileResult.error) {
+          const nextPhotoId = nextProfile?.avatar_media_id ?? null;
+          if (activePhotoId.current && activePhotoId.current !== nextPhotoId) {
+            tenantPhotoCache.invalidate(activePhotoId.current);
+          }
+          activePhotoId.current = nextPhotoId;
         }
-        activePhotoId.current = nextPhotoId;
+        setProfile(nextProfile);
+        const dbRole = roleResult.error ? null : roleResult.data?.role;
+        const nextRole: AuthRole | null = dbRole === 'OWNER' ? 'PG_OWNER' : dbRole === 'TENANT' ? 'TENANT' : dbRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : null;
+        setRole(nextRole);
+        setAssuranceLevel(assuranceResult.error ? null : assuranceResult.data.currentLevel);
+        if (profileResult.error) setProfileLoadError(profileResult.error.message);
+        else if (roleResult.error) setProfileLoadError(roleResult.error.message);
+        return { userId: authUser.id, profile: nextProfile, role: nextRole };
+      } catch (error) {
+        if (requestId === stateRequestId.current) {
+          loadedUserId.current = null;
+          setProfile(null);
+          setRole(null);
+          setProfileLoadError((error as { status?: number })?.status === 429
+            ? 'Too many requests. Wait a moment before retrying.' : 'Unable to load your account details. Please retry.');
+        }
+        throw error;
+      } finally {
+        if (requestId === stateRequestId.current) setProfileLoading(false);
       }
-      setProfile(nextProfile);
-      const dbRole = roleResult.error ? null : roleResult.data?.role;
-      setRole(dbRole === 'OWNER' ? 'PG_OWNER' : dbRole === 'TENANT' ? 'TENANT' : dbRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : null);
-      setAssuranceLevel(assuranceResult.error ? null : assuranceResult.data.currentLevel);
-      if (profileResult.error) setProfileLoadError(profileResult.error.message);
-      else if (roleResult.error) setProfileLoadError(roleResult.error.message);
-    } catch {
-      if (requestId === stateRequestId.current) {
-        loadedUserId.current = null;
-        setProfile(null);
-        setRole(null);
-        setProfileLoadError('Unable to load your account details. Please retry.');
-      }
-    } finally {
-      if (requestId === stateRequestId.current) setProfileLoading(false);
-    }
+    }, maxAge);
   }, []);
 
   useEffect(() => {
@@ -193,7 +211,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(nextUser);
         await fetchAuthoritativeState(nextUser);
       } catch {
-        if (mounted) setProfileLoadError('Unable to restore your account. Please retry.');
+        if (mounted && authEventVersion === 0) setProfileLoadError('Unable to restore your account. Please retry.');
       } finally {
         if (mounted) setLoading(false);
       }
@@ -213,6 +231,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearOwnerIdentityPrivateMediaCache();
         activePhotoId.current = null;
         loadedUserId.current = null;
+        accountLoader.current.clear();
         const previous = activeUserId.current;
         if (previous) { clearLoginCandidate(); void discardLoginLocations(previous).catch(() => undefined); }
         stateRequestId.current += 1;
@@ -229,7 +248,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLoading(false);
       } else if (identityChanged) {
         setTimeout(() => {
-          if (mounted && activeUserId.current === nextUserId) void fetchAuthoritativeState(nextUser);
+          if (mounted && activeUserId.current === nextUserId) void fetchAuthoritativeState(nextUser).catch(() => undefined);
         }, 0);
       } else if (nextUser) {
         setTimeout(() => { void fetchAssuranceLevel(); }, 0);
@@ -239,6 +258,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       mounted = false;
       stateRequestId.current += 1;
+      accountLoader.current.clear();
       listener.subscription.unsubscribe();
     };
   }, [fetchAssuranceLevel, fetchAuthoritativeState]);
@@ -314,17 +334,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { error } = await supabase.rpc('update_profile', Object.fromEntries(
       Object.entries(patch).map(([key, value]) => [`p_${key}`, value]),
     ));
-    if (!error) await fetchAuthoritativeState(user);
+    if (!error) await fetchAuthoritativeState(user).catch(() => undefined);
     return authOperationError(error);
   };
 
   const refreshProfile = useCallback(async () => {
     const id = activeUserId.current;
-    await fetchAuthoritativeState(id ? { id } : null, true);
+    await fetchAuthoritativeState(id ? { id } : null, true).catch(() => undefined);
   }, [fetchAuthoritativeState]);
 
-  const signOut = async () => {
-    const expectedUserId = user?.id ?? activeUserId.current;
+  const resumeProfile = async (selectedId: string) => {
+    if (logoutRequest.current || sdkLogoutRequest.current) throw new Error('Sign out is still pending. Please wait before selecting a profile.');
+    // getSession uses the SDK's initialization/refresh lock; never rotate tokens ourselves.
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      if ([400, 401, 403].includes(error.status ?? 0)) return { access: 'login' as const, role: null };
+      throw new Error('Your session could not be checked. Check your connection and retry.');
+    }
+    if (!data.session || data.session.user.id !== selectedId) return { access: 'login' as const, role: null };
+    // Recover a failed startup read without requiring a page reload. The SDK is the source.
+    if (activeUserId.current === null) {
+      activeUserId.current = data.session.user.id;
+      setSession(data.session);
+      setUser(data.session.user);
+    }
+    if (activeUserId.current !== selectedId) throw new Error('Your account is still initializing. Please retry.');
+    const account = await fetchAuthoritativeState(data.session.user, true, ACCOUNT_FRESHNESS_MS);
+    if (activeUserId.current !== selectedId) throw new Error('The active account changed. Please select your profile again.');
+    return { access: profileAccess(selectedId, account), role: account?.role ?? null };
+  };
+
+  const performSignOut = async (): Promise<LogoutResult> => {
+    const failure = (message: string): LogoutResult => ({ localSessionRemoved: false, remoteRevocationConfirmed: false, message });
+    // A prior timed-out SDK logout still owns its lock; do not queue more work behind it.
+    if (sdkLogoutRequest.current) return failure('Sign out is still pending. Check your connection and retry before switching accounts.');
+    let initialSession: Awaited<ReturnType<typeof supabase.auth.getSession>>;
+    try { initialSession = await supabase.auth.getSession(); }
+    catch { return failure('Could not verify the active session. Check your connection and retry.'); }
+    if (initialSession.error) return failure('Could not verify the active session. Check your connection and retry.');
+    const expectedUserId = initialSession.data.session?.user.id ?? activeUserId.current;
+    if (activeUserId.current && expectedUserId !== activeUserId.current) return failure('The active account changed. Please retry.');
+    let deviceRevocationConfirmed = !Capacitor.isNativePlatform();
     if (expectedUserId) {
       const preparation: NotificationLogoutPreparation = { userId: expectedUserId };
       window.dispatchEvent(new CustomEvent('pgbuddy:notification-logout-start', {
@@ -366,6 +416,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
             if (result === null) console.warn('Device revocation timed out; remote revocation is unconfirmed.');
             else if (result.error) console.warn('Device notification revocation was not confirmed.');
+            else deviceRevocationConfirmed = true;
           }
         } catch {
           console.warn('Device notification revocation could not be completed.');
@@ -380,30 +431,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const { data: currentSession, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) {
           console.error('Logout stopped because the active session could not be verified.');
-          return;
+          return failure('Could not verify the active session. Check your connection and retry.');
         }
-        if (currentSession.session?.user.id !== expectedUserId
-            || activeUserId.current !== expectedUserId) return;
+        if ((currentSession.session && currentSession.session.user.id !== expectedUserId)
+            || (activeUserId.current && activeUserId.current !== expectedUserId)) return failure('The active account changed. Please retry.');
       } catch {
         console.error('Logout stopped because the active session could not be verified.');
-        return;
+        return failure('Could not verify the active session. Check your connection and retry.');
       }
     }
 
     let localSignOutError: unknown = null;
     try {
+      if (!sdkLogoutRequest.current) {
+        const pending = supabase.auth.signOut({ scope: 'local' }).finally(() => {
+          if (sdkLogoutRequest.current === pending) sdkLogoutRequest.current = null;
+        });
+        sdkLogoutRequest.current = pending;
+      }
       let timeoutId: number | undefined;
       const result = await Promise.race([
-        supabase.auth.signOut({ scope: 'local' }).then(({ error }) => ({ kind: 'result' as const, error })),
+        sdkLogoutRequest.current.then(({ error }) => ({ kind: 'result' as const, error })),
         new Promise<{ kind: 'timeout' }>((resolve) => {
           timeoutId = window.setTimeout(() => resolve({ kind: 'timeout' }), 5000);
         }),
       ]).finally(() => {
         if (timeoutId !== undefined) window.clearTimeout(timeoutId);
       });
-      localSignOutError = result.kind === 'timeout'
-        ? new Error('Local sign-out remote request timed out.')
-        : result.error;
+      // Do not queue getSession behind an unresolved SDK lock or start another sign-out.
+      if (result.kind === 'timeout') return failure('Sign out is still pending. Check your connection and retry before switching accounts.');
+      localSignOutError = result.error;
     } catch (error) {
       localSignOutError = error;
     }
@@ -412,30 +469,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sessionAfterLogout = await supabase.auth.getSession();
     } catch {
       console.error('Logout could not verify that the persisted local session was removed.');
-      return;
+      return failure('Could not confirm local sign out. Please retry.');
     }
     if (sessionAfterLogout.error || sessionAfterLogout.data.session) {
       console.error('Logout did not clear the local session; authentication state was retained.');
-      return;
+      return failure('Your session is still active. Check your connection and retry sign out.');
     }
     if (localSignOutError) {
       console.warn('Local logout completed, but remote refresh-token revocation was not confirmed.');
     }
 
     await clearSessionQueryCache();
+    if (activeUserId.current && activeUserId.current !== expectedUserId) return failure('The active account changed. Please retry.');
+    stateRequestId.current += 1;
+    accountLoader.current.clear();
+    activeUserId.current = null;
+    loadedUserId.current = null;
     tenantPhotoCache.setScope(null);
     clearOwnerIdentityPrivateMediaCache();
     setSession(null);
     setUser(null);
     setProfile(null);
     setRole(null);
+    setAssuranceLevel(null);
+    const remoteRevocationConfirmed = !localSignOutError && deviceRevocationConfirmed;
+    return { localSessionRemoved: true, remoteRevocationConfirmed,
+      message: remoteRevocationConfirmed ? undefined : 'Signed out on this device. Remote session or notification revocation could not be confirmed.' };
+  };
+
+  const signOutWithResult = (): Promise<LogoutResult> => {
+    if (logoutRequest.current) return logoutRequest.current;
+    const request = performSignOut().catch((): LogoutResult => ({ localSessionRemoved: false,
+      remoteRevocationConfirmed: false, message: 'Sign out could not be completed. Please retry.' }))
+      .finally(() => { if (logoutRequest.current === request) logoutRequest.current = null; });
+    logoutRequest.current = request;
+    return request;
+  };
+  // Preserve the existing void-returning API for legacy callers. New flows inspect the result.
+  const signOut = async () => {
+    await signOutWithResult();
   };
 
   return (
     <AuthContext.Provider value={{
       session, user, profile, role, googleProviderAuthenticated, googleIdentityVerified, assuranceLevel, loading, profileLoading, profileLoadError,
       login, signInWithGoogle, signInWithOtp, verifyOtp, sendPasswordReset, updatePassword,
-      updateEmail, updateProfile, refreshProfile, signOut, logout: signOut,
+      updateEmail, updateProfile, refreshProfile, resumeProfile, signOutWithResult, signOut, logout: signOut,
     }}>
       {children}
     </AuthContext.Provider>

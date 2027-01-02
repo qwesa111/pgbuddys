@@ -17,6 +17,7 @@ import {
   SubscriptionPlan,
 } from '../../types/pgfinder';
 import { formatINR } from '../../utils/formatters';
+import { SubscriptionCatalogManager } from '../../features/subscriptions/SubscriptionCatalogManager';
 
 type SubTab = 'plans' | 'features' | 'active' | 'expired' | 'payments' | 'entitlements';
 
@@ -352,7 +353,10 @@ export const AdminSubscriptionsPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={openNewPlan}
+            onClick={() => {
+              if (tab === 'plans') window.dispatchEvent(new Event('pgbuddy:subscription-create'));
+              else openNewPlan();
+            }}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#047857] dark:bg-[#34D399] text-white dark:text-[#0B1220] text-xs font-semibold"
           >
             <Plus className="w-3.5 h-3.5" /> Create Plan
@@ -365,6 +369,11 @@ export const AdminSubscriptionsPage: React.FC = () => {
         <span>
           Platform revenue only: Owner tenant rent &amp; security deposits are strictly separated from SaaS subscription/listing fees. No paid tier ever unlocks automatic tenant GPS tracking.
         </span>
+      </div>
+
+      <div className="p-3 rounded-xl border border-[#D97706]/30 bg-[#D97706]/10 text-xs text-[#92400E] dark:text-[#FCD34D]">
+        Demo-only active subscriptions, payments and entitlement records remain separate from the production catalog.
+        They are not actual production subscription data and are unavailable until payment/subscription lifecycle integration is completed.
       </div>
 
       {banner && (
@@ -412,62 +421,7 @@ export const AdminSubscriptionsPage: React.FC = () => {
       </div>
 
       {tab === 'plans' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-          {subscriptionPlans.map((plan) => (
-            <div
-              key={plan.id}
-              className="rounded-2xl border border-[#E2E8F0] dark:border-[#374151] bg-white dark:bg-[#111827] p-4 flex flex-col justify-between space-y-3"
-            >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-base font-bold font-display">{plan.name}</div>
-                    <div className="text-[11px] font-mono-num text-[#64748B]">{plan.code} · {plan.billingCycle}</div>
-                  </div>
-                  <StatusText status={plan.status} />
-                </div>
-                <div className="text-2xl font-bold font-mono-num text-[#047857] dark:text-[#34D399]">
-                  {formatINR(plan.priceInr)}
-                  <span className="text-xs font-normal text-[#64748B]">/{plan.billingCycle.toLowerCase()}</span>
-                </div>
-                <p className="text-[#64748B] dark:text-[#9CA3AF]">{plan.description}</p>
-                <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#E2E8F0] dark:border-[#374151] font-mono-num">
-                  <div>Max Props: {plan.maxProperties}</div>
-                  <div>Listing Slots: {plan.includedListingSlots}</div>
-                  <div>Max Rooms: {plan.maxRooms}</div>
-                  <div>Max Beds: {plan.maxBeds}</div>
-                  <div className="col-span-2">Grace Window: {plan.graceDays} days</div>
-                </div>
-                <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#374151] space-y-1">
-                  <div className="font-semibold text-[11px] text-[#64748B]">Included Features ({plan.featureIds.length})</div>
-                  {plan.featureIds.map((fid) => {
-                    const feat = planFeatures.find((f) => f.id === fid);
-                    return feat ? (
-                      <div key={fid} className="text-[11px]">• {feat.name}</div>
-                    ) : null;
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#E2E8F0] dark:border-[#374151]">
-                <ActionBtn kind="edit" onClick={() => openEditPlan(plan)} />
-                <button
-                  type="button"
-                  onClick={() => {
-                    duplicateSubscriptionPlan(plan.id);
-                    setBanner(`Duplicated plan ${plan.name}.`);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#374151] font-medium"
-                >
-                  <Copy className="w-3.5 h-3.5" /> Duplicate
-                </button>
-                {plan.status !== 'Archived' && (
-                  <ActionBtn kind="delete" label="Archive" onClick={() => setArchivePlanTarget(plan)} />
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+        <SubscriptionCatalogManager />
       )}
 
       {tab === 'features' && (

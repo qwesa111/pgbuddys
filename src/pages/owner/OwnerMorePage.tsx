@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, LogOut } from 'lucide-react';
 import { usePGFinder } from '../../context/PGFinderContext';
+import { useAuth } from '../../auth/AuthContext';
 import { ActionBtn, StatusText, ThemeSwitch } from '../../components/ui/Primitives';
 import { formatINR } from '../../utils/formatters';
 import { ComplaintItem, StaffMember } from '../../types/pgfinder';
@@ -10,6 +11,7 @@ import { supabase } from '../../lib/supabase';
 import { OwnerFoodMenuPage } from '../../features/properties/OwnerFoodMenuPage';
 import { listOwnerPropertySummaries } from '../../features/properties/propertyApi';
 import { OwnerIdentityAvatar } from '../../features/onboarding/OwnerIdentityAvatar';
+import { OwnerSubscriptionCatalog } from '../../features/subscriptions/OwnerSubscriptionCatalog';
 
 type Section = 'complaints' | 'food' | 'notices' | 'parcels' | 'staff' | 'subscription' | 'profile';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -35,6 +37,9 @@ export const OwnerMorePage: React.FC = () => {
   } = usePGFinder();
 
   const navigate = useNavigate();
+  const auth = useAuth();
+  const [logoutError, setLogoutError] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSection = (searchParams.get('section') as Section) || 'complaints';
   const [section, setSection] = useState<Section>(
@@ -496,82 +501,7 @@ export const OwnerMorePage: React.FC = () => {
       )}
 
       {section === 'subscription' && (
-        <div className="space-y-4 text-xs">
-          {planNotice && (
-            <div className="p-3 rounded-xl border border-[#D97706]/40 bg-[#D97706]/10 text-[#111827] dark:text-[#F9FAFB]">
-              {planNotice}
-            </div>
-          )}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              {
-                name: 'Basic',
-                price: '₹0/month',
-                target: 'For single-PG internal operations',
-                features: [
-                  'Add properties, approvals & QR onboarding',
-                  'Rooms, beds, tenant stays & rent collection',
-                  'Owner expense tracker & complaints',
-                  'Future ₹299 one-time listing fee per eligible PG',
-                ],
-              },
-              {
-                name: 'Pro',
-                price: '₹199/month',
-                target: 'For growing PG operators',
-                features: [
-                  'Everything in Basic',
-                  'Up to 5 subscription-covered public listings',
-                  'Advanced tracking center & rent reminders',
-                  'Dues reports & maintenance follow-ups',
-                ],
-              },
-              {
-                name: 'Business',
-                price: '₹499/month',
-                target: 'For multi-property teams',
-                features: [
-                  'Everything in Pro',
-                  'Up to 20 subscription-covered public listings',
-                  'Staff roles, attendance & task management',
-                  'Bulk reminders & priority support',
-                ],
-              },
-            ].map((pl) => (
-              <div
-                key={pl.name}
-                className="rounded-2xl border border-[#E2E8F0] dark:border-[#374151] bg-white dark:bg-[#111827] p-4 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="text-sm font-bold font-display">{pl.name}</div>
-                  <div className="text-lg font-bold font-mono-num text-[#047857] dark:text-[#34D399] mt-1">
-                    {pl.price}
-                  </div>
-                  <div className="text-[#64748B] mt-0.5">{pl.target}</div>
-                  <ul className="mt-3 space-y-1.5">
-                    {pl.features.map((f) => (
-                      <li key={f} className="flex items-start gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-[#047857] shrink-0 mt-0.5" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPlanNotice(
-                      `Payment gateway is not configured in UI prototype mode. ${pl.name} entitlement changes will use verified payment webhooks in production.`
-                    )
-                  }
-                  className="mt-4 w-full py-2 rounded-xl border border-[#047857] text-[#047857] dark:border-[#34D399] dark:text-[#34D399] font-semibold"
-                >
-                  {currentUser?.subscriptionPlan === pl.name ? 'Current Plan (Demo)' : `Select ${pl.name}`}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
+        <OwnerSubscriptionCatalog />
       )}
 
       {section === 'profile' && (
@@ -590,14 +520,23 @@ export const OwnerMorePage: React.FC = () => {
               <ActionBtn kind="view" label="Full Profile" onClick={() => navigate('/owner/profile')} />
               <button
                 type="button"
-                onClick={() => {
-                  logout();
-                  navigate('/auth');
+                disabled={loggingOut}
+                onClick={async () => {
+                  setLoggingOut(true); setLogoutError('');
+                  try {
+                    if (auth.user) {
+                      const result = await auth.signOutWithResult();
+                      if (!result.localSessionRemoved) { setLogoutError(result.message || 'Could not confirm sign out.'); return; }
+                      navigate('/auth', { replace: true, state: { normalLogin: true, logoutNotice: result.message } });
+                    } else { await logout(); navigate('/auth'); }
+                  } catch { setLogoutError('Could not sign out. Please retry.'); }
+                  finally { setLoggingOut(false); }
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#374151] text-[#DC2626] font-semibold"
               >
                 <LogOut className="w-3.5 h-3.5" /> Logout
               </button>
+              {logoutError && <p role="alert" className="text-xs text-red-600">{logoutError}</p>}
             </div>
           </div>
           <div className="flex items-center justify-between pt-3 border-t border-[#E2E8F0] dark:border-[#374151]">

@@ -9,7 +9,8 @@ import { useAuth } from '../../auth/AuthContext';
 import type { AuthOperationError } from '../../auth/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { normalizeReferralCode, validateReferralCode } from '../../features/referrals/referralApi';
-import { clearWebsiteOAuthIntent, readWebsiteOAuthIntent } from '../../auth/websiteOAuth';
+import { clearWebsiteOAuthIntent, readWebsiteOAuthIntent, websiteOAuthCallback } from '../../auth/websiteOAuth';
+import { readRememberedProfiles, rememberAuthenticatedProfile } from '../../auth/rememberedProfiles';
 
 type Mode = 'login' | 'register' | 'forgot';
 type AdminMfaMode = 'setup' | 'verify';
@@ -69,13 +70,21 @@ export const AuthPage: React.FC = () => {
   const location = useLocation();
   const auth = useAuth();
   const [oauthIntent] = useState(() => readWebsiteOAuthIntent());
+  const [rememberProfile, setRememberProfile] = useState(websiteOAuthCallback && oauthIntent?.rememberProfile === true);
+  const rememberAttempt = useRef(Boolean(websiteOAuthCallback && oauthIntent));
+  const rememberEmail = useRef<string | null>(null);
+  const rememberedUser = useRef<string | null>(null);
+  const loginAttempt = useRef(false);
+  const [normalLogin, setNormalLogin] = useState(
+    Boolean(location.state?.normalLogin) || !readRememberedProfiles().length
+  );
   const [mode, setMode] = useState<Mode>(() => modeFromLocation(location.pathname, location.search, oauthIntent?.mode));
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(typeof location.state?.logoutNotice === 'string' ? location.state.logoutNotice : '');
 
   const [role, setRole] = useState<'TENANT' | 'OWNER'>(oauthIntent?.role ?? 'TENANT');
   const [fullName, setFullName] = useState('');
@@ -206,7 +215,7 @@ export const AuthPage: React.FC = () => {
   }, [location.search, location.hash, oauthIntent]);
 
   useEffect(() => {
-    if (auth.loading || auth.profileLoading || !auth.user) return;
+    if (auth.loading || auth.profileLoading || !auth.user || busy) return;
     if (mode === 'forgot') return;
 
     setEmail(normalizeEmail(auth.user.email || ''));
@@ -235,6 +244,22 @@ export const AuthPage: React.FC = () => {
         }
         return;
       }
+      if (rememberProfile && rememberAttempt.current && rememberedUser.current !== auth.user.id
+        && (rememberEmail.current === null || rememberEmail.current === (auth.user.email ?? '').trim().toLowerCase())) {
+        rememberedUser.current = auth.user.id;
+        const saved = rememberAuthenticatedProfile({ consent: true, user: auth.user, profile: auth.profile, role: auth.role });
+        if (saved === 'unavailable') {
+          setNotice('Signed in, but this browser could not save your profile shortcut.');
+          setNormalLogin(true);
+          return;
+        }
+      }
+      if (normalLogin) return;
+      const profilesAfterLogin = readRememberedProfiles();
+      if (!rememberAttempt.current && profilesAfterLogin.length > 0 && auth.role !== 'SUPER_ADMIN') {
+        navigate('/select-profile', { replace: true });
+        return;
+      }
       navigate(auth.role === 'PG_OWNER' ? '/owner/dashboard' : tenantReturnDestination(), { replace: true });
       return;
     }
@@ -258,7 +283,7 @@ export const AuthPage: React.FC = () => {
     if ((location.state as { registrationResume?: boolean } | null)?.registrationResume) {
       setMode('register');
     }
-  }, [auth.loading, auth.profileLoading, auth.profileLoadError, auth.user, auth.profile, auth.role, auth.assuranceLevel, auth.googleProviderAuthenticated, auth.googleIdentityVerified, location.state, location.search, mode]);
+  }, [auth.loading, auth.profileLoading, auth.profileLoadError, auth.user, auth.profile, auth.role, auth.assuranceLevel, auth.googleProviderAuthenticated, auth.googleIdentityVerified, location.state, location.search, mode, normalLogin, rememberProfile, busy]);
 
   const normalizeEmail = (value: string) => value.trim().toLowerCase();
   const formatAuthError = (operation: AuthOperationError): string => {
@@ -455,11 +480,15 @@ export const AuthPage: React.FC = () => {
     if (busy) return;
     setBusy(true);
     setError('');
+    rememberAttempt.current = true;
+    rememberEmail.current = null;
+    setNormalLogin(false);
     const oauthError = await auth.signInWithGoogle({
       mode: mode === 'register' ? 'register' : 'login',
       role,
       referralCode: hasReferralCode ? normalizeReferralCode(referralCode) : '',
       hasReferralCode,
+      rememberProfile,
     });
     if (oauthError.message) {
       setBusy(false);
@@ -471,16 +500,17 @@ export const AuthPage: React.FC = () => {
     if (busy) return;
     setBusy(true);
     setError('');
-    const { error: signOutError } = await supabase.auth.signOut();
+    const result = await auth.signOutWithResult();
     setBusy(false);
-    if (signOutError) {
-      setError(formatAuthError({
-        message: signOutError.message,
-        status: signOutError.status,
-        code: signOutError.code,
-      }));
+    if (!result.localSessionRemoved) {
+      setError(result.message || 'Could not confirm sign out. Please retry.');
       return;
     }
+    rememberAttempt.current = false;
+    rememberEmail.current = null;
+    rememberedUser.current = null;
+    setRememberProfile(false);
+    setNormalLogin(false);
     setEmail('');
     clearWebsiteOAuthIntent();
     setPassword('');
@@ -499,8 +529,8 @@ export const AuthPage: React.FC = () => {
     setHasReferralCode(false);
     setTerms(false);
     setPrivacy(false);
-    setMode('register');
-    setNotice('');
+    setMode('login');
+    setNotice(result.message || '');
   };
 
   const googleAuthButton = (
@@ -613,52 +643,29 @@ export const AuthPage: React.FC = () => {
     </div>
   );
 
-  const redirectForRole = (nextRole: typeof auth.role, registrationStatus?: string) => {
-    if (registrationStatus === 'INCOMPLETE') return navigate('/auth', { replace: true, state: { registrationResume: true } });
-    if (nextRole === 'PG_OWNER') navigate('/owner/dashboard', { replace: true });
-    else if (nextRole === 'TENANT') navigate(tenantReturnDestination(), { replace: true });
-    else if (nextRole === 'SUPER_ADMIN' && auth.assuranceLevel === 'aal2') navigate('/admin/dashboard', { replace: true });
-  };
-
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || loginAttempt.current) return;
+    loginAttempt.current = true;
+    rememberAttempt.current = true;
+    rememberEmail.current = normalizeEmail(email);
+    setNormalLogin(false);
     setBusy(true); setError(''); setNotice('');
-    const loginError = await auth.login(email, password);
-    setBusy(false);
-    if (loginError.message) {
-      setError(loginError.message === 'Invalid login credentials'
-        ? 'Email or password is incorrect.'
-        : formatAuthError(loginError));
-      return;
+    try {
+      const loginError = await auth.login(email, password);
+      if (loginError.message) {
+        setError(loginError.message === 'Invalid login credentials'
+          ? 'Email or password is incorrect.'
+          : formatAuthError(loginError));
+        return;
+      }
+      // AuthProvider owns the account load; the effect above handles validation/navigation.
+    } catch {
+      setError('Sign-in could not be completed. Check your connection and retry.');
+    } finally {
+      loginAttempt.current = false;
+      setBusy(false);
     }
-    const { data: sessionData } = await supabase.auth.getSession();
-    const currentUser = sessionData.session?.user;
-    if (!currentUser) { setError('Unable to restore the authenticated session.'); return; }
-    const [profileResult, roleResult] = await Promise.all([
-      supabase.from('profiles').select('registration_status,account_status').eq('id', currentUser.id).maybeSingle(),
-      supabase.from('user_roles').select('role').eq('user_id', currentUser.id).maybeSingle(),
-    ]);
-    if (profileResult.error || roleResult.error) {
-      setError('Your account details could not be loaded. Please try again.');
-      return;
-    }
-    if (!profileResult.data) {
-      setMode('register');
-      setNotice('Complete your profile to finish registration.');
-      return;
-    }
-    if (profileResult.data.registration_status !== 'COMPLETED') {
-      setNotice('Your account is registered but profile completion is unfinished.');
-      return;
-    }
-    if (profileResult.data.account_status !== 'ACTIVE') { setError('This account is suspended or deactivated.'); return; }
-    const dbRole = roleResult.data?.role;
-    if (!dbRole) {
-      setError('Your account role could not be verified. Contact support.');
-      return;
-    }
-    redirectForRole(dbRole === 'OWNER' ? 'PG_OWNER' : dbRole === 'TENANT' ? 'TENANT' : dbRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : null);
   };
 
   const handleSendOtp = async (event: React.FormEvent) => {
@@ -685,45 +692,54 @@ export const AuthPage: React.FC = () => {
     if (busy || otpVerified) return;
     if (!/^[0-9]{8}$/.test(otp)) { setError('Enter exactly 8 numeric digits.'); return; }
     setBusy(true); setError('');
-    const verification = await auth.verifyOtp(email, otp, 'email');
-    const verifyError = verification.message;
-    const session = verification.session;
-    setBusy(false);
-    if (verifyError) {
-      setError(formatAuthError(verification));
-      return;
-    }
-    if (!session?.user || normalizeEmail(session.user.email || '') !== normalizeEmail(email)) {
-      setError('Verified email does not match this registration.');
-      return;
-    }
-    const completedProfile = await supabase
-      .from('profiles')
-      .select('registration_status,account_status')
-      .eq('id', session.user.id)
-      .maybeSingle();
-    if (completedProfile.error) {
-      setError('Unable to verify your existing account. Please try again.');
-      return;
-    }
-    if (completedProfile.data?.registration_status === 'COMPLETED') {
-      await auth.signOut();
-      setOtpVerified(false);
-      setOtp('');
-      setMode('login');
-      setNotice(completedProfile.data.account_status === 'ACTIVE'
-        ? 'This account is already registered. Sign in with your password.'
-        : 'This account is suspended or deactivated.');
-      return;
-    }
-    setOtpVerified(true);
-    setPasswordConfigured(false);
-    setNotice('Email verified. Create your password and account.');
+    rememberAttempt.current = true;
+    rememberEmail.current = normalizeEmail(email);
+    try {
+      const verification = await auth.verifyOtp(email, otp, 'email');
+      const verifyError = verification.message;
+      const session = verification.session;
+      if (verifyError) {
+        setError(formatAuthError(verification));
+        return;
+      }
+      if (!session?.user || normalizeEmail(session.user.email || '') !== normalizeEmail(email)) {
+        setError('Verified email does not match this registration.');
+        return;
+      }
+      const completedProfile = await supabase
+        .from('profiles')
+        .select('registration_status,account_status')
+        .eq('id', session.user.id)
+        .maybeSingle();
+      if (completedProfile.error) {
+        setError('Unable to verify your existing account. Please try again.');
+        return;
+      }
+      if (completedProfile.data?.registration_status === 'COMPLETED') {
+        const result = await auth.signOutWithResult();
+        if (!result.localSessionRemoved) { setError(result.message || 'Could not confirm sign out.'); return; }
+        rememberAttempt.current = false;
+        setOtpVerified(false);
+        setOtp('');
+        setMode('login');
+        setNotice(completedProfile.data.account_status === 'ACTIVE'
+          ? 'This account is already registered. Sign in with your password.'
+          : 'This account is suspended or deactivated.');
+        return;
+      }
+      setOtpVerified(true);
+      setPasswordConfigured(false);
+      setNotice('Email verified. Create your password and account.');
+    } catch { setError('Email verification could not be completed. Please retry.'); }
+    finally { setBusy(false); }
   };
 
   const handleCreateAccount = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    rememberAttempt.current = true;
+    rememberEmail.current = normalizeEmail(auth.user?.email || email);
+    setNormalLogin(false);
     const normalizedCity = city.trim();
     if (role === 'OWNER' && (normalizedCity.length < 2 || normalizedCity.length > 100)) {
       setCityError('Enter your city using 2 to 100 characters.');
@@ -775,7 +791,9 @@ export const AuthPage: React.FC = () => {
     }
     if (existingProfile.data?.registration_status === 'COMPLETED') {
       setBusy(false);
-      await auth.signOut();
+      const result = await auth.signOutWithResult();
+      if (!result.localSessionRemoved) { setError(result.message || 'Could not confirm sign out.'); return; }
+      rememberAttempt.current = false;
       setMode('login');
       setOtpVerified(false);
       setNotice('This account is already registered. Sign in with your password.');
@@ -843,25 +861,7 @@ export const AuthPage: React.FC = () => {
     sessionStorage.removeItem('pg_referral_code');
     clearWebsiteOAuthIntent();
     await auth.refreshProfile();
-    const [savedProfile, savedRole] = await Promise.all([
-      supabase.from('profiles').select('registration_status,account_status').eq('id', currentUser.id).maybeSingle(),
-      supabase.from('user_roles').select('role').eq('user_id', currentUser.id).maybeSingle(),
-    ]);
-    if (savedProfile.error || savedRole.error || savedProfile.data?.registration_status !== 'COMPLETED') {
-      setError('Registration completed but account details could not be confirmed. Please refresh or contact support.');
-      return;
-    }
-    if (savedProfile.data.account_status !== 'ACTIVE') {
-      setError('This account is suspended or deactivated.');
-      return;
-    }
-    const authoritativeRole = savedRole.data?.role;
-    redirectForRole(
-      authoritativeRole === 'OWNER' ? 'PG_OWNER'
-        : authoritativeRole === 'TENANT' ? 'TENANT'
-          : authoritativeRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : null,
-      'COMPLETED',
-    );
+    // The provider refresh and the shared navigation effect confirm the final account.
   };
 
   const handleSendRecovery = async (event: React.FormEvent) => {
@@ -905,14 +905,18 @@ export const AuthPage: React.FC = () => {
     const updateError = await auth.updatePassword(password);
     setBusy(false);
     if (updateError.message) { setError(formatAuthError(updateError)); return; }
-    await auth.signOut();
+    const result = await auth.signOutWithResult();
+    if (!result.localSessionRemoved) { setError(result.message || 'Password updated, but sign out could not be confirmed. Please retry.'); return; }
     setMode('login'); setOtpSent(false); setOtpVerified(false); setPassword(''); setConfirmPassword('');
     setNotice('Password updated. Sign in with your new password.');
   };
 
-  const switchMode = (nextMode: Mode) => {
+  const switchMode = async (nextMode: Mode) => {
     if (mode === 'forgot' && nextMode !== 'forgot') {
-      void auth.signOut();
+      setBusy(true);
+      const result = await auth.signOutWithResult();
+      setBusy(false);
+      if (!result.localSessionRemoved) { setError(result.message || 'Could not confirm sign out. Please retry.'); return; }
     }
     setMode(nextMode);
     setError('');
@@ -926,6 +930,10 @@ export const AuthPage: React.FC = () => {
   };
 
   const authInitializing = auth.loading || (Boolean(auth.user) && auth.profileLoading);
+  const rememberControl = <label className="flex items-start gap-3 rounded-xl bg-[#F0FDF4] p-3 text-sm text-[#14532D]">
+    <input type="checkbox" checked={rememberProfile} disabled={busy} onChange={event => setRememberProfile(event.target.checked)} className="mt-1 h-4 w-4 accent-[#087F23]" />
+    <span><span className="font-semibold">Remember my profile on this device</span><span className="mt-1 block text-xs">Select your profile next time for faster access on this device.</span></span>
+  </label>;
   const completedAccount = auth.user && auth.profile?.registration_status === 'COMPLETED';
   const hasAssignedRole = Boolean(auth.user && (auth.role === 'PG_OWNER' || auth.role === 'TENANT'));
   const adminStepUpRequired = Boolean(
@@ -948,6 +956,7 @@ export const AuthPage: React.FC = () => {
 
       <div className={`flex-1 flex justify-center px-6 py-3 sm:px-6 ${mode === 'register' ? 'items-start' : 'items-center'}`}>
         <main className="w-full max-w-md space-y-5">
+          {auth.user && error && (auth.profileLoadError || auth.profile?.account_status !== 'ACTIVE') && <p role="alert" className="text-sm text-[#DC2626]">{error}</p>}
           {authInitializing ? (
             <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-[#64748B]" role="status" aria-live="polite">
               <Loader2 className="h-6 w-6 animate-spin text-[#047857]" />
@@ -986,6 +995,16 @@ export const AuthPage: React.FC = () => {
             </section>
           ) : mode !== 'forgot' && completedAccount && adminStepUpRequired ? (
             adminMfaPanel
+          ) : mode !== 'forgot' && completedAccount && normalLogin ? (
+            <section className="space-y-4">
+              <h1 className="text-xl font-bold">You are signed in</h1>
+              <p>{auth.profile?.full_name}</p>
+              {notice && <p role="status">{notice}</p>}
+              {error && <p role="alert">{error}</p>}
+              <button type="button" className="w-full min-h-12 rounded-xl bg-[#087F23] text-white" onClick={() => setNormalLogin(false)}>Continue to dashboard</button>
+              <button type="button" disabled={busy} className="w-full min-h-12" onClick={() => void handleUseDifferentAccount()}>Use a different account</button>
+              <button type="button" className="w-full min-h-12" onClick={() => navigate('/select-profile')}>Saved profiles</button>
+            </section>
           ) : mode !== 'forgot' && completedAccount ? (
             <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-[#64748B]" role="status" aria-live="polite">
               <Loader2 className="h-6 w-6 animate-spin text-[#047857]" />
@@ -997,6 +1016,8 @@ export const AuthPage: React.FC = () => {
             <form onSubmit={handleLogin} className="auth-enter space-y-4">
               <div className="mb-6 flex justify-center"><BrandWordmark /></div>
               <div className="text-center"><h1 className="text-[22px] font-bold leading-tight">Welcome back</h1><p className="mt-1.5 text-sm text-[#6B7280]">Sign in to your PG Finder account.</p></div>
+              {typeof location.state?.selectedProfileName === 'string' && <p className="text-sm text-center">Sign in to continue as {location.state.selectedProfileName}.</p>}
+              {rememberControl}
               {!auth.user && (
                 <>
                   {googleAuthButton}
@@ -1010,11 +1031,13 @@ export const AuthPage: React.FC = () => {
               {notice && <p className="text-xs text-[#047857]">{notice}</p>}
               <button type="submit" disabled={busy} className="w-full min-h-[52px] rounded-xl bg-[#087F23] text-white text-sm font-semibold shadow-sm active:scale-[0.99] disabled:bg-[#E0F0E5] disabled:text-[#6B7280] flex items-center justify-center gap-2">{busy && <Loader2 className="w-4 h-4 animate-spin" />}Sign in</button>
               <button type="button" onClick={() => switchMode('register')} className="w-full min-h-11 text-sm text-[#087F23] font-semibold">Create a new account</button>
+              <button type="button" onClick={() => navigate('/select-profile', { state: location.state })} className="w-full min-h-11 text-sm text-[#64748B]">Saved profiles</button>
             </form>
           )}
 
           {mode === 'register' && (
             <form onSubmit={handleCreateAccount} className="auth-enter auth-register space-y-3 pb-6">
+              {rememberControl}
               <div className="mb-5 flex justify-center"><BrandWordmark /></div>
               <div className="text-center"><h1 className="text-[22px] font-bold">{auth.googleProviderAuthenticated ? 'Complete Your Profile' : auth.user ? 'Complete your registration' : 'Create your account'}</h1><p className="mt-1.5 text-sm text-[#6B7280]">{auth.googleProviderAuthenticated ? 'Add your details to finish setting up your PG Finder account.' : 'Register as an Owner or Tenant with email verification.'}</p></div>
               {auth.googleProviderAuthenticated ? (

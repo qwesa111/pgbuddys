@@ -6,6 +6,7 @@ import { StatusText, ThemeSwitch } from '../../components/ui/Primitives';
 import { useTenantLanguage } from '../../utils/tenantI18n';
 import { supabase } from '../../lib/supabase';
 import { NotificationPermissionSettings } from '../../features/notifications/NotificationPermissionSettings';
+import { useAuth } from '../../auth/AuthContext';
 
 export const TenantProfilePage: React.FC = () => {
   const { language, setLanguage } = useTenantLanguage();
@@ -25,6 +26,9 @@ export const TenantProfilePage: React.FC = () => {
     logout,
   } = usePGFinder();
   const navigate = useNavigate();
+  const auth = useAuth();
+  const [logoutError, setLogoutError] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const [rentReminders, setRentReminders] = useState(true);
   const [eventAlerts, setEventAlerts] = useState(true);
@@ -133,14 +137,23 @@ export const TenantProfilePage: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => {
-            logout();
-            navigate('/auth');
+          disabled={loggingOut}
+          onClick={async () => {
+            setLoggingOut(true); setLogoutError('');
+            try {
+              if (auth.user) {
+                const result = await auth.signOutWithResult();
+                if (!result.localSessionRemoved) { setLogoutError(result.message || 'Could not confirm sign out.'); return; }
+                navigate('/auth', { replace: true, state: { normalLogin: true, logoutNotice: result.message } });
+              } else { await logout(); navigate('/auth'); }
+            } catch { setLogoutError('Could not sign out. Please retry.'); }
+            finally { setLoggingOut(false); }
           }}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#374151] text-xs font-semibold text-[#DC2626] dark:text-[#F87171] hover:bg-slate-50 dark:hover:bg-slate-800 self-start"
         >
           <LogOut className="w-3.5 h-3.5" /> Logout
         </button>
+        {logoutError && <p role="alert" className="text-xs text-red-600">{logoutError}</p>}
       </div>
 
       {myLocationRequests.length > 0 && (
